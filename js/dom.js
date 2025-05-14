@@ -1,0 +1,174 @@
+// DOM元素缓存对象，用于存储获取到的DOM元素
+export const elements = {};
+
+let isInitialized = false;
+
+export function init() {
+    if (isInitialized) {
+        console.warn('DOM管理器已经初始化');
+        return;
+    }
+    // 执行缓存DOM元素的操作，确保DOM元素被提前获取并缓存
+    cacheElements();
+}
+
+// 缓存常用DOM元素，避免重复查询
+function cacheElements() {
+    // ----- 零、必要元素 -----
+    elements.sessionId = document.getElementById('sessionid');
+    elements.mainContainer = document.querySelector('.main-container');
+    // ----- 测试按钮
+    elements.testMediaPlayerButton = document.getElementById('test-media-player-btn');
+    elements.testChatMediaButton = document.getElementById('test-chat-media');
+    // ----- 语音识别 ifream
+    elements.asrIframe = document.getElementById('asr-iframe');
+    // ----- 状态元素
+    elements.canvasStatus = document.getElementById('canvas-status');
+    elements.statusElement = document.getElementById('info_div');
+
+    // ----- 一、界面直接元素 -----
+    // --- (1) 数字人画板元素
+    elements.media = document.getElementById('media');
+    elements.canvas = document.getElementById('canvas');
+    elements.audioElement = document.getElementById('audio');
+    elements.showChatModalButton = document.getElementById('show-chat-modal');
+    elements.settingsButton = document.getElementById('settings-button');
+    // ----- 对话框元素
+    elements.chatModal = document.getElementById('chat-modal');
+    elements.chatContent = document.getElementById('chat-content');
+    // ----- 小屏下的语音按钮
+    elements.voiceRecognitionButton = document.getElementById('voice-recognition-button');
+    // ----- 科技感媒体播放框
+    elements.techMediaPlayer = document.getElementById('tech-media-player');
+
+    // ----- 二、数字人控制面板 -----
+    // --- (1) 基础设置面板
+    // 1.数字人控制，启动与关闭
+    elements.startButton = document.getElementById('start');
+    elements.stopButton = document.getElementById('stop');
+    // 2.远程控制，远程WS连接
+    elements.connectWSButton = document.getElementById('connect-ws-btn');
+    elements.disconWsButton = document.getElementById('disconnect-ws-btn');
+    // 3.对话控制，发送对话
+    elements.echoForm = document.getElementById('echo-form'); // 对话发送表单
+    elements.messageInput = document.getElementById('message');
+    elements.interruptToggle = document.getElementById('interrupt-toggle');
+    elements.messageTypeSelect = document.getElementById('message-type-select');
+    // 4.人设控制
+    elements.configSelect = document.getElementById('config-select');
+    elements.submitConfigButton = document.getElementById('submit-config');
+    // --- (2) 外观面板
+    // 1.背景图片设置
+    elements.backgroundUpload = document.getElementById('backgroundUpload');  // 上传背景图片按钮
+    // 2.UI设置
+    elements.uiAutoHideSwitch = document.getElementById('uiAutoHideSwitch');
+    elements.uiAutoHideDelay = document.getElementById('uiAutoHideDelay');
+    elements.uiAutoHideDelayValue = document.getElementById('uiAutoHideDelayValue');
+    // 3.对话框外观
+    elements.chatOpacitySlider = document.getElementById('chatOpacitySlider');
+    elements.chatOpacityValue = document.getElementById('chatOpacityValue');
+    // 4.绿幕设置
+    elements.bgColorPicker = document.getElementById('bgColorPicker');  // 颜色选择器显示十六进制值
+    elements.bgColorValue = document.getElementById('bgColorValue');
+    elements.toleranceSlider = document.getElementById('toleranceSlider');  // 容差滑块
+    elements.toleranceValue = document.getElementById('toleranceValue');
+    elements.antialiasingSlider = document.getElementById('antialiasingSlider');  // 新增：抗锯齿拖动条
+    elements.antialiasingValue = document.getElementById('antialiasingValue');
+    // 5.数字人外观
+    elements.originRatioLockCheckbox = document.getElementById('originRatioLockCheckbox');  // 锁定数字人原始原比例
+    elements.ratioLockCheckbox = document.getElementById('ratioLockCheckbox');  // 锁定数字人当前比例
+    elements.customWidthSlider = document.getElementById('customWidthSlider');  // 数字人宽度滑动条
+    elements.customWidthValue = document.getElementById('customWidthValue');  // 数字人宽度输入框
+    elements.customHeightSlider = document.getElementById('customHeightSlider');  // 数字人高度滑动条
+    elements.customWidthValue = document.getElementById('customWidthValue');  // 数字人高度输入框
+    // --- (3) 位置面板
+    // 1.数字人缩小后的位置模式
+    elements.digitalHumanPositionModeSelect = document.getElementById('digitalHumanPositionMode');  // 播放媒体时数字人缩小后位置模式
+    elements.digitalHumanWidthSlider = document.getElementById('digitalHumanWidthSlider');  // 缩小后的数字人宽度滑动条
+    elements.digitalHumanWidthValue = document.getElementById('digitalHumanWidthValue');  // 缩小后的数字人宽度输入框
+    elements.setCurrentWidthButton = document.getElementById('setCurrentWidthButton');  // “使用当前宽度”按钮
+    elements.xOffsetSlider = document.getElementById('xOffsetSlider');  // 数字人 XY 轴位置
+    elements.xOffsetValue = document.getElementById('xOffsetValue');
+    elements.yOffsetSlider = document.getElementById('yOffsetSlider');
+    elements.yOffsetValue = document.getElementById('yOffsetValue');
+    // --- 数字人位置快速定位
+    elements.positionLeftBottom = document.getElementById('positionLeftBottom');
+    elements.positionRightBottom = document.getElementById('positionRightBottom');
+    elements.positionCenterMiddle = document.getElementById('positionCenterMiddle');
+    elements.positionCenterBottom = document.getElementById('positionCenterBottom');
+    // 2.背景位置调整
+    elements.bgXOffsetSlider = document.getElementById('bgXOffsetSlider');  // 背景水平位置
+    elements.bgXOffsetValue = document.getElementById('bgXOffsetValue');
+    elements.bgYOffsetSlider = document.getElementById('bgYOffsetSlider');  // 背景垂直位置
+    elements.bgYOffsetValue = document.getElementById('bgYOffsetValue');
+    elements.bgScaleSlider = document.getElementById('bgScaleSlider');  // 背景缩放比例
+    elements.bgScaleValue = document.getElementById('bgScaleValue');
+    elements.bgFitWidth = document.getElementById('bgFitWidth');  // 宽度铺满
+    elements.bgFitHeight = document.getElementById('bgFitHeight');   // 高度铺满
+    // 3.对话框位置调整
+    elements.chatXPositionSlider = document.getElementById('chatXPositionSlider');
+    elements.chatXPositionValue = document.getElementById('chatXPositionValue');
+    elements.chatYPositionSlider = document.getElementById('chatYPositionSlider');
+    elements.chatYPositionValue = document.getElementById('chatYPositionValue');
+    elements.chatPosLeftTop = document.getElementById('chatPosLeftTop');
+    elements.chatPosCenter = document.getElementById('chatPosCenter');
+    elements.chatPosRightBottom = document.getElementById('chatPosRightBottom');
+    elements.chatPosBottom = document.getElementById('chatPosBottom');
+    elements.chatPosRight = document.getElementById('chatPosRight');
+    elements.chatWidthSlider = document.getElementById('chatWidthSlider');
+    elements.chatWidthValue = document.getElementById('chatWidthValue');
+    elements.chatHeightSlider = document.getElementById('chatHeightSlider');
+    elements.chatHeightValue = document.getElementById('chatHeightValue');
+    // --- (4) 音乐面板
+    elements.musicPlayer = document.getElementById('music-player');
+    elements.musicPlaylist = document.getElementById('music-playlist');
+    elements.musicPlaylistUl = document.getElementById('music-playlist-ul');
+    elements.musicFileInput = document.getElementById('music-file-input');
+    elements.playSelectedBtn = document.getElementById('play-selected');
+    elements.removeSelectedBtn = document.getElementById('remove-selected');
+    elements.clearPlaylistBtn = document.getElementById('clear-playlist');
+    elements.playPauseBtn = document.getElementById('play-pause');
+    elements.prevTrackBtn = document.getElementById('prev-track');
+    elements.nextTrackBtn = document.getElementById('next-track');
+    elements.volumeSlider = document.getElementById('volume-slider');
+    elements.volumeValue = document.getElementById('volume-value');
+    elements.progressSlider = document.getElementById('music-progress-slider');
+    elements.progressBar = document.getElementById('music-progress-bar');
+    elements.currentTimeDisplay = document.getElementById('current-time');
+    elements.totalTimeDisplay = document.getElementById('total-time');
+    elements.nowPlayingInfo = document.getElementById('now-playing-info');
+    elements.loopModeSelect = document.getElementById('loop-mode');
+    elements.loopCountInput = document.getElementById('loop-count');
+    elements.loopIntervalInput = document.getElementById('loop-interval');
+    // --- (5) 人脸与语音识别面板
+    elements.faceDetectionToggle = document.getElementById('face-detection-toggle');
+    // --- (6) 无人直播
+    elements.browseBtn = document.getElementById('browse-folder-btn');
+    elements.pathInput = document.getElementById('nb-live-path');
+    elements.submitBtn = document.getElementById('nb-path');
+    elements.successToast = document.getElementById('nb-success-toast');
+    elements.toastMessage = document.getElementById('nb-toast-message');
+}
+
+// 设置元素的 innerHTML 内容
+export function setInnerHTML(element, htmlContent) {
+    if (element instanceof Element) {
+        element.innerHTML = htmlContent;
+    }
+}
+
+// 向指定元素添加子元素
+export function appendChildElement(parentElementId, childElement) {
+    const parentElement = elements[parentElementId];
+    if (parentElement) {
+        parentElement.appendChild(childElement);
+    }
+}
+
+// 从父元素中移除指定子元素
+export function removeChildElement(parentElementId, childElement) {
+    const parentElement = elements[parentElementId];
+    if (parentElement) {
+        parentElement.removeChild(childElement);
+    }
+}
