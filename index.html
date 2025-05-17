@@ -140,6 +140,16 @@
             font-style: normal;
         } */
 
+        .draggable {
+            cursor: grab;
+            filter: brightness(1.05);
+        }
+
+        .dragging {
+            cursor: grabbing;
+            filter: brightness(1.05);
+        }
+
         /* ASR状态指示器样式 */
         #asr-status {
             position: fixed;
@@ -192,7 +202,12 @@
         }
 
         #canvas.draggable {
-            cursor: move;
+            cursor: grab;
+            filter: brightness(1.05);
+        }
+
+        #canvas.dragging {
+            cursor: grabbing;
             filter: brightness(1.05);
         }
 
@@ -5816,7 +5831,7 @@
 <script name="ui-and-dh-position" type="text/no" charset="utf-8"></script>
 
 <!-- 人脸检测逻辑 -->
-<script name="face-detection" type="text/javascript" charset="utf-8">
+<script name="face-detection" type="text/no" charset="utf-8">
     // 人脸检测控制变量
     window.useFaceDetection = true;
 

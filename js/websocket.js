@@ -415,10 +415,10 @@ export function connectOCServer() {
         updateInfoDiv(`<span style="color:#2ec4b6">✓ 远程控制服务连接已建立</span>`);
 
         // 添加断开连接按钮点击事件
-        const disconnectBtn = document.getElementById('disconnect-ws-btn');
-        if (disconnectBtn) {
-            disconnectBtn.onclick = () => disconnectOCServer();
-        }
+        // const disconnectBtn = document.getElementById('disconnect-ws-btn');
+        // if (elements.disconWsButton) {
+        //     elements.disconWsButton.onclick = () => disconnectOCServer();
+        // }
     });
 
     connection.addEventListener('onClose', (event) => {
@@ -466,9 +466,9 @@ export function disconnectOCServer() {
 
     updateInfoDiv('<span style="color:#ff9f1c">已断开与远程控制服务器的连接</span>');
 
-    elements.connectWSButton.onclick = connectOCServer;
+    // elements.connectWSButton.onclick = connectOCServer;
 
-    elements.disconnectWSButton.onclick = null;
+    // elements.disconnectWSButton.onclick = null;
 }
 
 /**

@@ -72,6 +72,13 @@ document.addEventListener('DOMContentLoaded', function() {
     let offsetXModal, offsetYModal; // 模态框的偏移坐标
     let requestId; // ui 控制响应id
 
+    // 数字人拖动
+    let isSpacePressed = false;
+    let isDragging = false;
+    let isAltPressed = false;
+    let isDraggingBg = false;
+    let offsetX, offsetY;
+
     //#endregion 变量定义结束
     //#region 音乐板块变量定义
     let playlist = [];
@@ -601,12 +608,129 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // 数字人基础板块控件事件绑定方法
     function addSystemEventListener() {
+        
+        // 添加点击事件使页面获得焦点
+        document.addEventListener('click', function() {
+            if (document.activeElement.tagName !== 'INPUT' && 
+                document.activeElement.tagName !== 'TEXTAREA' &&
+                document.activeElement.tagName !== 'SELECT') {
+                document.body.focus();
+            }
+        });
+        
+        // 页面加载时设置焦点
+        window.addEventListener('load', function() {
+            document.body.tabIndex = -1;
+            document.body.focus();
+            console.log('页面已获得焦点');
+        });
+        
+        document.addEventListener('keydown', function(e) {
+            console.log('键盘按下事件触发:', e.code); // 添加调试信息
+            if (e.code === 'Space') {
+                if (isAltPressed) {
+                    // 如果Alt键已经激活，则不激活空格键功能
+                    return;
+                }
+                isSpacePressed = true;
+                console.log('空格键激活');
+                elements.canvas.classList.add('draggable');
+                elements.windowStatusElement.textContent = '当前模式：数字人调整 - 鼠标可拖动数字人位置和滚轮缩放';
+                elements.windowStatusElement.style.color = 'var(--primary-color)';
+            } 
+            if (e.key === 'Alt') {
+                if (isSpacePressed) {
+                    // 如果空格键已经激活，则不激活Alt键功能
+                    return;
+                }
+                isAltPressed = true; 
+                console.log('Alt键激活');
+                elements.windowStatusElement.textContent = '当前模式：背景调整 - 鼠标  可拖动背景位置和滚轮缩放';
+                elements.windowStatusElement.style.color = 'var(--secondary-color)';
+                // 阻止浏览器默认行为（如菜单显示）
+                e.preventDefault();
+            }
+        });
+        document.addEventListener('keyup', function(e) {
+            console.log('键盘释放事件触发:', e.code); // 添加调试信息
+            if (e.code === 'Space') {
+                isSpacePressed = false;
+                elements.canvas.classList.remove('draggable');
+                elements.windowStatusElement.textContent = '按住「空格键」可调整数字人，按「Alt」键可调整背景';
+                elements.windowStatusElement.style.color = 'var(--text-secondary)';
+            }
+            if (e.key === 'Alt') {
+                isAltPressed = false;
+                isDraggingBg = false;
+                elements.windowStatusElement.textContent = '按住「空格键」可调整数字人，按「Alt」键可调整背景';
+                elements.windowStatusElement.style.color = 'var(--text-secondary)';
+            }
+        });
 
-        // 
+        // 数字人 canvas 鼠标事件处理
+        elements.canvas.addEventListener('mousedown', function(e) {
+            if (isSpacePressed) {
+                isDragging = true;
+
+                // 添加拖动状态类，抓手状态
+                elements.canvas.classList.remove('draggable');
+                elements.canvas.classList.add('dragging');
+
+                // 计算鼠标点击位置与Canvas左上角的偏移
+                const rect = elements.canvas.getBoundingClientRect();
+                offsetX = e.clientX - rect.left;
+                offsetY = e.clientY - rect.top;
+
+                // 防止拖动时选择其他元素
+                e.preventDefault();
+            }
+        });
+
+        // 数字人 canvas 鼠标事件处理
+        document.addEventListener('mousemove', function(e) {
+            if (isDragging) {
+                if (!requestId) {
+
+                    // 添加拖动状态类，抓手状态
+                    elements.canvas.classList.add('dragging');
+
+                    requestId = requestAnimationFrame(() => {
+                        const mediaDiv = elements.mediaElement;
+                        const mediaDivRect = mediaDiv.getBoundingClientRect();
+                        const left = e.clientX - mediaDivRect.left - offsetX;
+                        const top = e.clientY - mediaDivRect.top - offsetY;
+
+                        elements.canvas.style.left = left + 'px';
+                        elements.canvas.style.top = top + 'px';
+
+                        elements.xOffsetSlider.value = left;
+                        elements.xOffsetValue.value = left;
+                        elements.yOffsetSlider.value = top;
+                        elements.yOffsetValue.value = top;
+
+                        requestId = null;
+                    });
+                }
+            }
+        });
+
+        // 数字人 canvas 鼠标事件处理
+        document.addEventListener('mouseup', function() {
+            isDragging = false;
+            // 移除拖动状态类
+            elements.canvas.classList.remove('dragging');
+            if (requestId) {
+                cancelAnimationFrame(requestId);
+                requestId = null;
+            }
+        });
+
+        // 设置模态框的显示逻辑
         elements.settingsButton.addEventListener('click', function() {
             elements.settingsModal.style.display = 'block';
         });
 
+        // 设置模态框的关闭逻辑
         elements.closeModalButton.addEventListener('click', function() {
             elements.settingsModal.style.display = 'none';
             // modalOverlay.style.display = 'none';
@@ -618,8 +742,12 @@ document.addEventListener('DOMContentLoaded', function() {
             elements.settingsModal.style.display = 'none';
         });
 
+        // 设置模态框的头的拖动逻辑
         elements.dragHandle.addEventListener('mousedown', function(e) {
             isDraggingModal = true;
+            
+            // 添加拖动状态类，抓手状态
+            elements.settingsModal.classList.add('dragging');
             // 计算鼠标点击位置与面板左上角的偏移
             const rect = elements.settingsModal.getBoundingClientRect();
             offsetXModal = e.clientX - rect.left;
@@ -628,11 +756,11 @@ document.addEventListener('DOMContentLoaded', function() {
             // 防止拖动时选择其他元素
             e.preventDefault();
         });
-
         // 设置的拖动逻辑处理
         document.addEventListener('mousemove', function(e) {
             if (isDraggingModal) {
                 if (!requestId) {
+                    elements.settingsModal.classList.add('dragging');
                     requestId = requestAnimationFrame(() => {
                         // 计算新位置
                         const left = e.clientX - offsetXModal;
@@ -648,8 +776,37 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             }
         });
-
         document.addEventListener('mouseup', function() {
+            isDraggingModal = false;
+            elements.settingsModal.classList.remove('dragging');
+        });
+        // 触摸事件处理（移动设备）
+        elements.dragHandle.addEventListener('touchstart', function(e) {
+            if (e.touches.length === 1) {
+                isDraggingModal = true;
+
+                const touch = e.touches[0];
+                const rect = elements.settingsModal.getBoundingClientRect();
+                offsetXModal = touch.clientX - rect.left;
+                offsetYModal = touch.clientY - rect.top;
+
+                // 阻止默认行为
+                e.preventDefault();
+            }
+        });
+        document.addEventListener('touchmove', function(e) {
+            if (isDraggingModal && e.touches.length === 1) {
+                const touch = e.touches[0];
+                const left = touch.clientX - offsetXModal;
+                const top = touch.clientY - offsetYModal;  // 修正为使用offsetYModal
+
+                elements.settingsModal.style.left = left + 'px';
+                elements.settingsModal.style.top = top + 'px';
+
+                e.preventDefault();
+            }
+        });
+        document.addEventListener('touchend', function() {
             isDraggingModal = false;
         });
         
@@ -671,42 +828,10 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         });
 
+
         // 纯 ui 逻辑部分结束
-        
+          
 
-
-
-        // 触摸事件处理（移动设备）
-        elements.dragHandle.addEventListener('touchstart', function(e) {
-            if (e.touches.length === 1) {
-                isDraggingModal = true;
-
-                const touch = e.touches[0];
-                const rect = elements.settingsModal.getBoundingClientRect();
-                offsetXModal = touch.clientX - rect.left;
-                offsetYModal = touch.clientY - rect.top;
-
-                // 阻止默认行为
-                e.preventDefault();
-            }
-        });
-
-        document.addEventListener('touchmove', function(e) {
-            if (isDraggingModal && e.touches.length === 1) {
-                const touch = e.touches[0];
-                const left = touch.clientX - offsetXModal;
-                const top = touch.clientY - offsetYModal;  // 修正为使用offsetYModal
-
-                elements.settingsModal.style.left = left + 'px';
-                elements.settingsModal.style.top = top + 'px';
-
-                e.preventDefault();
-            }
-        });
-
-        document.addEventListener('touchend', function() {
-            isDraggingModal = false;
-        });
 
         // 启动按钮
         elements.startButton.addEventListener('click', start);
@@ -716,7 +841,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // 连接WebSocket按钮
         elements.connectWSButton.addEventListener('click', websocket.connectOCServer);
         // 断开远控链接按钮
-        elements.connectWSButton.addEventListener('click', websocket.disconnectOCServer);
+        elements.disconWsButton.addEventListener('click', websocket.disconnectOCServer);
         // 聊天表单提交处理
         // const echoForm = document.getElementById('echo-form');
         // const sendButton = echoForm ? echoForm.querySelector('button[type="button"]') : null;
@@ -980,102 +1105,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // 设置音量
         elements.musicPlayer.volume = elements.volumeSlider.value / 100;
         
-        // 音量控制
-        elements.volumeSlider.addEventListener('input', function() {
-            const volume = this.value;
-            elements.musicPlayer.volume = volume / 100;
-            elements.volumeValue.textContent = volume + '%';
-        });
-        
-        // 进度条更新
-        elements.musicPlayer.addEventListener('timeupdate', updateProgress);
-        
-        // 进度条拖动
-        elements.progressSlider.addEventListener('input', function() {
-            const seekTime = (elements.musicPlayer.duration * this.value) / 100;
-            elements.musicPlayer.currentTime = seekTime;
-        });
-        
-        // 播放完成事件
-        elements.musicPlayer.addEventListener('ended', handleTrackEnd);
-        
-        // 播放/暂停按钮
-        elements.playPauseBtn.addEventListener('click', togglePlayPause);
-        
-        // 上一曲按钮
-        elements.prevTrackBtn.addEventListener('click', playPreviousTrack);
-        
-        // 下一曲按钮
-        elements.nextTrackBtn.addEventListener('click', playNextTrack);
-        
-        // 文件选择事件
-        elements.musicFileInput.addEventListener('change', handleFileSelect);
-        
-        // 播放选中按钮
-        elements.playSelectedBtn.addEventListener('click', function() {
-            // 如果使用新UI中的选中项
-            if (selectedItemIndex !== -1) {
-                playTrack(selectedItemIndex);
-                return;
-            }
-            
-            // 兼容旧逻辑：使用select的选中项
-            const selectedIndex = elements.musicPlaylist.selectedIndex;
-            if (selectedIndex !== -1) {
-                playTrack(selectedIndex);
-            }
-        });
-        
-        // 移除选中按钮
-        elements.removeSelectedBtn.addEventListener('click', function() {
-            // 如果使用新UI中的选中项
-            let selectedIndex = selectedItemIndex;
-            
-            // 如果没有通过新UI选择，则使用select的选中项
-            if (selectedIndex === -1) {
-                selectedIndex = elements.musicPlaylist.selectedIndex;
-            }
-            
-            if (selectedIndex !== -1) {
-                // 如果移除的是当前播放的曲目
-                if (selectedIndex === currentTrackIndex) {
-                    elements.musicPlayer.pause();
-                    isPlaying = false;
-                    updatePlayPauseButton();
-                    currentTrackIndex = -1;
-                } else if (selectedIndex < currentTrackIndex) {
-                    // 如果移除的曲目在当前播放曲目之前，需要更新索引
-                    currentTrackIndex--;
-                }
-                
-                // 从播放列表中移除
-                playlist.splice(selectedIndex, 1);
-                
-                // 重置选中索引
-                selectedItemIndex = -1;
-                
-                // 更新播放列表显示
-                updatePlaylistDisplay();
-                
-                // 保存播放列表到localStorage
-                savePlaylistToStorage();
-            }
-        });
-        
-        // 清空列表按钮
-        elements.clearPlaylistBtn.addEventListener('click', function() {
-            playlist = [];
-            currentTrackIndex = -1;
-            selectedItemIndex = -1; // 重置选中索引
-            elements.musicPlayer.pause();
-            isPlaying = false;
-            updatePlayPauseButton();
-            updatePlaylistDisplay();
-            elements.nowPlayingInfo.textContent = '未播放任何音乐';
-            
-            // 保存播放列表到localStorage
-            savePlaylistToStorage();
-        });
+        addMusicPlayModuleEventListener();
         
         // 不再从localStorage加载播放列表
         // loadPlaylistFromStorage();
@@ -1501,6 +1531,105 @@ document.addEventListener('DOMContentLoaded', function() {
         // addDefaultMusic('./static/music/另一首音乐.mp3');
         // addDefaultMusic('./static/music/custom.mp3', '自定义名称');
     };
+
+    function addMusicPlayModuleEventListener() {
+        // 音量控制
+        elements.volumeSlider.addEventListener('input', function() {
+            const volume = this.value;
+            elements.musicPlayer.volume = volume / 100;
+            elements.volumeValue.textContent = volume + '%';
+        });
+        
+        // 进度条更新
+        elements.musicPlayer.addEventListener('timeupdate', updateProgress);
+        
+        // 进度条拖动
+        elements.progressSlider.addEventListener('input', function() {
+            const seekTime = (elements.musicPlayer.duration * this.value) / 100;
+            elements.musicPlayer.currentTime = seekTime;
+        });
+        
+        // 播放完成事件
+        elements.musicPlayer.addEventListener('ended', handleTrackEnd);
+        
+        // 播放/暂停按钮
+        elements.playPauseBtn.addEventListener('click', togglePlayPause);
+        
+        // 上一曲按钮
+        elements.prevTrackBtn.addEventListener('click', playPreviousTrack);
+        
+        // 下一曲按钮
+        elements.nextTrackBtn.addEventListener('click', playNextTrack);
+        
+        // 文件选择事件
+        elements.musicFileInput.addEventListener('change', handleFileSelect);
+        
+        // 播放选中按钮
+        elements.playSelectedBtn.addEventListener('click', function() {
+            // 如果使用新UI中的选中项
+            if (selectedItemIndex !== -1) {
+                playTrack(selectedItemIndex);
+                return;
+            }
+            
+            // 兼容旧逻辑：使用select的选中项
+            const selectedIndex = elements.musicPlaylist.selectedIndex;
+            if (selectedIndex !== -1) {
+                playTrack(selectedIndex);
+            }
+        });
+        
+        // 移除选中按钮
+        elements.removeSelectedBtn.addEventListener('click', function() {
+            // 如果使用新UI中的选中项
+            let selectedIndex = selectedItemIndex;
+            
+            // 如果没有通过新UI选择，则使用select的选中项
+            if (selectedIndex === -1) {
+                selectedIndex = elements.musicPlaylist.selectedIndex;
+            }
+            
+            if (selectedIndex !== -1) {
+                // 如果移除的是当前播放的曲目
+                if (selectedIndex === currentTrackIndex) {
+                    elements.musicPlayer.pause();
+                    isPlaying = false;
+                    updatePlayPauseButton();
+                    currentTrackIndex = -1;
+                } else if (selectedIndex < currentTrackIndex) {
+                    // 如果移除的曲目在当前播放曲目之前，需要更新索引
+                    currentTrackIndex--;
+                }
+                
+                // 从播放列表中移除
+                playlist.splice(selectedIndex, 1);
+                
+                // 重置选中索引
+                selectedItemIndex = -1;
+                
+                // 更新播放列表显示
+                updatePlaylistDisplay();
+                
+                // 保存播放列表到localStorage
+                savePlaylistToStorage();
+            }
+        });
+        
+        // 清空列表按钮
+        elements.clearPlaylistBtn.addEventListener('click', function() {
+            playlist = [];
+            currentTrackIndex = -1;
+            selectedItemIndex = -1; // 重置选中索引
+            elements.musicPlayer.pause();
+            isPlaying = false;
+            updatePlayPauseButton();
+            updatePlaylistDisplay();
+            elements.nowPlayingInfo.textContent = '未播放任何音乐';
+            
+            // 保存播放列表到localStorage
+            savePlaylistToStorage();
+        });
+    }
     //#endregion 变量方法结束
     
 

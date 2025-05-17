@@ -26,6 +26,7 @@ function cacheElements() {
     // ----- 状态元素
     elements.canvasStatus = document.getElementById('canvas-status');
     elements.statusElement = document.getElementById('info_div');
+    elements.windowStatusElement = document.getElementById('canvas-status');
 
     // ----- 一、界面直接元素 -----
     // --- (1) 数字人画板元素
