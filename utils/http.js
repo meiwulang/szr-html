@@ -248,7 +248,7 @@ export async function request(url, options = {}) {
   
   // 统一响应处理
   let resData;
-  const contentType = response.headers.httpGet('content-type') || '';
+  const contentType = response.headers.get('content-type') || '';
   if (contentType.includes('application/json')) {
     resData = await response.json();
   } else if (contentType.includes('text/')) {
@@ -266,16 +266,16 @@ export async function request(url, options = {}) {
   }, config);
   
   // 业务状态码处理
-  if (res.data && res.data.code !== undefined) {
-    if (res.data.code === 0 || res.data.code === 200) {
-      return res.data.data !== undefined ? res.data.data : res.data;
-    } else {
-      const error = new Error(res.data.message || '请求失败');
-      error.code = res.data.code;
-      error.data = res.data.data;
-      throw error;
-    }
-  }
+  // if (res.data && res.data.code !== undefined) {
+  //   if (res.data.code === 0 || res.data.code === 200) {
+  //     return res.data.data !== undefined ? res.data.data : res.data;
+  //   } else {
+  //     const error = new Error(res.data.message || '请求失败');
+  //     error.code = res.data.code;
+  //     error.data = res.data.data;
+  //     throw error;
+  //   }
+  // }
   return res.data;
 }
 

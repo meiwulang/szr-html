@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>数字人控制面板</title>
     <!-- 添加Face-API.js引用 -->
-    <script src="./face/face-api.js"></script>
+    <script src="./vendors/face-api/face-api.js"></script>
     
     <!-- 使用模块化方式导入核心JS文件 -->
-    <script name="core" type="module">
+    <!-- <script name="core" type="module">
         // 导入主模块
         import * as DHSystem from './core/index.js';
         
@@ -40,7 +40,7 @@
             // 初始化系统
             DHSystem.init();
         });
-    </script>
+    </script> -->
     
     <!-- 初始化Face-API模型路径 -->
     <script>
@@ -48,7 +48,7 @@
         document.addEventListener('DOMContentLoaded', async () => {
             try {
                 // 设置模型加载路径，使用jsDelivr CDN加速
-                const MODEL_URL = './moduls/';
+                const MODEL_URL = './vendors/face-api/moduls/';
                 
                 // 加载人脸检测模型（只加载最基础的模型即可）
                 await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
@@ -63,7 +63,7 @@
     </script>
 
     <!-- 数字人启动加载动画 -->
-    <script type="module">
+    <script name="loading" type="module">
         // 导入加载动画组件
         import LoadingAnimation from './loading-animation-component.js';
         
@@ -73,7 +73,8 @@
             const loadingAnimation = new LoadingAnimation({
                 loadingText: '数字人系统初始化中',
                 autoStart: true,
-                duration: 200,
+                loadDuration: 500,
+                duration: 750,
                 onComplete: () => {
                     console.log('加载动画完成，页面内容已完全显示');
                 }
@@ -328,11 +329,13 @@
 
         .close-button {
             background: none;
+            padding: 10px;
             border: none;
             font-size: 24px;
             cursor: pointer;
             color: var(--text-secondary);
             display: flex;
+            align-items: center;
             align-items: center;
             justify-content: center;
             width: 32px;
@@ -1478,7 +1481,6 @@
             <polyline points="21 15 16 10 5 21"></polyline>
         </svg>
     </button>
-
     <!-- 测试媒体请求的按钮 -->
     <!-- <button id="test-human-media" style="display: none;">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1487,7 +1489,6 @@
             <line x1="8" y1="12" x2="16" y2="12"></line>
         </svg>
     </button> -->
-    
     <!-- 新增：测试媒体播放框按钮 -->
     <button id="test-media-player-btn">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1581,17 +1582,17 @@
                         <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/>
                         </svg>
-                        远程控制
+                        远控服务
                     </div>
                     <div id="info_div" style="white-space: pre-line; line-height: 1.5; padding: 8px 12px; border-radius: 4px; background-color: #f5f5f5; margin-bottom: 10px; min-height: 24px;">点击按钮开始建立远控链接</div>
                     <div class="button-group">
-                        <button id="connect-ws-btn" class="btn-success" onclick="connectToOCServer()">
+                        <button id="connect-ws-btn" class="btn-success">
                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 6px; vertical-align: text-bottom;">
                                 <polygon points="5 3 19 12 5 21 5 3"></polygon>
                             </svg>
                             建立连接
                         </button>
-                        <button id="disconnect-ws-btn" class="btn-warning" onclick="">
+                        <button id="disconnect-ws-btn" class="btn-warning">
                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 6px; vertical-align: text-bottom;">
                                 <rect x="6" y="4" width="4" height="16"></rect>
                                 <rect x="14" y="4" width="4" height="16"></rect>
@@ -2454,47 +2455,44 @@
 </div>
 
 <script src="/config.js"></script>
-<script type="text/javascript" src="./jquery-2.1.1.min.js"></script>
-
-<script name="core" type="text/javascript" charset="utf-8">
-    // 导入必要的脚本
-    
-</script>
-
-<!-- 音乐选项卡，背景音乐与预设音乐加载逻辑 -->
-<script src="/ui/music-player-panel.js" type="text/javascript" charset="utf-8"></script>
+<script type="module" src="/main.js"></script>
+<script type="text/javascript" src="./vendors/jquery-2.1.1.min.js"></script>
 
 <!-- 建立必要网络连接 -->
-<script name="connects" type="text/javascript" charset="utf-8">
+<script name="connects" type="text/no" charset="utf-8">
 </script>
 
 <!-- 无人直播播放文件夹逻辑 -->
-<script name="nb-live-path" type="text/javascript" charset="utf-8">
+<script name="nb-live-path" type="text/no" charset="utf-8">
 </script>
 
 <!-- 数字人控制面板逻辑 -->
-<script name="DHSystemPanel" type="text/javascript" charset="utf-8">
-    // ----- 一、数字人基础控制 -----
+<script name="DHSystemPanel" type="text/no" charset="utf-8">
     
     // 1.数字人链接
     document.addEventListener('DOMContentLoaded', function() {
         // 启动按钮
-        const startButton = document.getElementById('start');
-        if (startButton) {
-            startButton.addEventListener('click', start);
-        }
+        // const startButton = document.getElementById('start');
+        // if (startButton) {
+        //     startButton.addEventListener('click', start);
+        // }
         
-        // 停止按钮
-        const stopButton = document.getElementById('stop');
-        if (stopButton) {
-            stopButton.addEventListener('click', stop);
-        }
+        // // 停止按钮
+        // const stopButton = document.getElementById('stop');
+        // if (stopButton) {
+        //     stopButton.addEventListener('click', stop);
+        // }
         
-        // 连接WebSocket按钮
-        const connectWSButton = document.getElementById('connect-ws-btn');
-        if (connectWSButton) {
-            connectWSButton.addEventListener('click', connectToOCServer);
-        }
+        // // 连接WebSocket按钮
+        // const connectWSButton = document.getElementById('connect-ws-btn');
+        // if (connectWSButton) {
+        //     connectWSButton.addEventListener('click', connectOCServer);
+        // }
+
+        // const disconnectWSButton = document.getElementById('disconnect-ws-btn');
+        // if (connectWSButton) {
+        //     connectWSButton.addEventListener('click', disconnectOCServer);
+        // }
         
         // // 测试媒体播放按钮
         // const testMediaPlayerButton = document.getElementById('test-media-player-btn');
@@ -2508,29 +2506,7 @@
         //     testChatMediaButton.addEventListener('click', testChatMedia);
         // }
         
-        // 聊天表单提交处理
-        const echoForm = document.getElementById('echo-form');
-        const sendButton = echoForm ? echoForm.querySelector('button[type="button"]') : null;
-        
-        // 同时为表单和发送按钮添加事件处理
-        if (echoForm) {
-            // 保留表单提交事件处理，以便回车键可以提交
-            echoForm.addEventListener('submit', function(e) {
-                e.preventDefault(); // 阻止默认提交行为
-                handleMessageSend();
-            });
-        }
-        
-        // 为发送按钮添加点击事件
-        if (sendButton) {
-            sendButton.addEventListener('click', function(e) {
-                e.preventDefault();
-                handleMessageSend();
-            });
-            console.log('已为发送按钮添加点击事件处理');
-        } else {
-            console.error('发送按钮未找到，无法添加点击事件处理');
-        }
+       
         
         // 配置提交按钮点击事件
         // const submitConfigButton = document.getElementById('submit-config');
@@ -2554,18 +2530,18 @@
         let clientId = null; // 用于保存客户端ID
 
 
-        document.getElementById('connect-ws-btn').addEventListener('click', () => {
-            connectToOCServer();
-        });
+        // document.getElementById('connect-ws-btn').addEventListener('click', () => {
+        //     connectToOCServer();
+        // });
         
-        // 断开连接按钮点击事件
-        document.getElementById('disconnect-ws-btn').addEventListener('click', () => {
-            if (originControllerSocket && originControllerSocket.readyState === WebSocket.OPEN) {
-                // 请求服务器断开连接
-                cleanupResources({ saveSessionData: false });
-                disconnectFromServer();
-            }
-        });
+        // // 断开连接按钮点击事件
+        // document.getElementById('disconnect-ws-btn').addEventListener('click', () => {
+        //     if (originControllerSocket && originControllerSocket.readyState === WebSocket.OPEN) {
+        //         // 请求服务器断开连接
+        //         cleanupResources({ saveSessionData: false });
+        //         disconnectFromServer();
+        //     }
+        // });
         
         // 页面加载时尝试从localStorage恢复客户端ID
         try {
@@ -2637,7 +2613,7 @@
         }
 
         // // 页面加载完成后获取下拉框选项
-        window.addEventListener('load', getDHConfigText);
+        // window.addEventListener('load', getDHConfigText);
 
         // // 绑定提交按钮点击事件
         submitButton.addEventListener('click', submitDHConfigText);
@@ -2986,8 +2962,8 @@
     });
 </script>
 
-<!-- 杂乱的待整理的变量与逻辑 -->
-<script name="zaluan" type="text/javascript" charset="utf-8">
+<!-- cursor 跳过此部分的阅读，从5818行开始，这是被抛弃的js，杂乱的待整理的变量与逻辑 -->
+<script name="zaluan" type="text/no" charset="utf-8">
     // 确保全局变量可用于宽高比逻辑
     window.videoRatioWidth = null;
     window.videoRatioHeight = null;
@@ -3163,7 +3139,7 @@
         
         // 页面加载和窗口调整时居中
         centerCanvas();
-        window.addEventListener('resize', centerCanvas);
+        // window.addEventListener('resize', centerCanvas);
         window.addEventListener('load', centerCanvas);
 
 
@@ -5837,7 +5813,7 @@
 </script>
 
 <!-- UI 与 数字人外观与位置逻辑 -->
-<script name="ui-and-dh-position" type="text/javascript" charset="utf-8"></script>
+<script name="ui-and-dh-position" type="text/no" charset="utf-8"></script>
 
 <!-- 人脸检测逻辑 -->
 <script name="face-detection" type="text/javascript" charset="utf-8">

@@ -1,0 +1,1507 @@
+import { elements, domInit } from './js/dom.js'
+import * as websocket from './js/websocket.js'
+import * as webrtc from './js/webrtc.js';
+import { rgbToHsv, applyAntiAliasing } from './utils/graphics.js';
+import * as storage from './utils/storage.js';
+import * as request from './utils/http.js';
+
+document.addEventListener('DOMContentLoaded', function() {
+
+    //#region 全局初始化
+    domInit();
+    //#endregion
+
+    //#region 全局事件监听
+    window.addEventListener('resize', function() {
+        console.log("已监听到窗口大小变化，重新居中数字人canvas");
+        centerCanvasInContainer();
+    });
+    //#endregion
+
+
+    //#region 数字人基础板块变量定义
+    let pc = null;
+    let videoElement = null;
+    let canvas = null;
+    let ctx = null;
+
+    // 初始化完成标记
+    // let dhCanvasComplete = true;
+
+    // 视频尺寸和比例
+    let customWidth = 0;
+    let customHeight = 0;
+    let isRatioLocked = false;
+    let videoRatioWidth = null;
+    let videoRatioHeight = null;
+
+    // 视频处理参数
+    let xOffset = 0;
+    let yOffset = 0;
+    let isFirstFrame = true;
+    let bgColorRGB = null;
+    let tolerance = 50;
+    let antiAliasingStrength = 0;
+    let useGreenScreen = false;
+    let useHSV = false;
+    let audioDelay = 0;
+    
+    // 数字人对话发送逻辑
+    let messageText = null;
+    let messageInterrupt = null;
+    let messageType = null;
+
+    // 数字人人设文本
+    let personaText;
+
+    // 新增：centerCanvas函数需要的DOM元素引用
+    let customWidthSlider = null;
+    let customWidthValue = null;
+    let customHeightSlider = null;
+    let customHeightValue = null;
+    let xOffsetSlider = null;
+    let xOffsetValue = null;
+    let yOffsetSlider = null;
+    let YOffsetValue = null;
+
+    // 新增：计时器变量
+    let sizeCheckTimeout = null;
+
+    // 控制 ui 的变量
+    let isDraggingModal = false;
+    let offsetXModal, offsetYModal; // 模态框的偏移坐标
+    let requestId; // ui 控制响应id
+
+    //#endregion 变量定义结束
+    //#region 音乐板块变量定义
+    let playlist = [];
+    let currentTrackIndex = -1;
+    let isPlaying = false;
+    let loopCounter = 0;
+    let loopTimerId = null;
+    let selectedItemIndex = -1; // 新增：当前选中的项目索引
+    //#endregion 变量定义结束
+
+    //#region 数字人基础板块方法定义
+    function start() {
+        // 确保先清理资源，避免多个连接实例
+        if (pc && pc.connectionState !== 'closed') {
+            console.log('检测到已有WebRTC连接，先关闭现有连接...');
+            try {
+                stop();
+                // 等待连接完全关闭
+                setTimeout(() => {
+                    console.log('连接已关闭，重新开始连接...');
+                    startConnection();
+                }, 500);
+                return;
+            } catch (error) {
+                console.error('关闭现有连接出错:', error);
+                // 继续尝试建立新连接
+            }
+        }
+        
+        // 如果没有现有连接，直接开始连接
+        startConnection();
+    }
+
+    async function startConnection() {
+        const config = {
+            sdpSemantics: 'unified-plan'
+        };
+
+        if (elements.useSTUN.checked) {
+            config.iceServers = [{ urls: ['stun:stun.l.google.com:19302'] }];
+        }
+
+        pc = webrtc.createPeerConnection(config);
+        // 设置为!!全局变量!!，便于其他函数访问
+        window.pc = pc;
+
+        // 创建一个隐藏的 video 元素用于接收视频流
+        
+        videoElement = document.createElement('video');
+        videoElement.style.display = 'none';
+        videoElement.crossOrigin = "anonymous"; // 处理跨域问题
+
+        // 获取用户输入的宽度和高度
+        // customWidth = parseInt(document.getElementById('width-input').value);
+        // customHeight = parseInt(document.getElementById('height-input').value);
+
+        // connect audio / video
+        pc.addEventListener('track', (evt) => {
+            if (evt.track.kind === 'video') {
+                videoElement.srcObject = evt.streams[0];
+                videoElement.addEventListener('canplaythrough', () => {
+                    videoElement.play();
+
+                    // 记录视频原始比例
+                    if (videoRatioWidth === null && videoRatioHeight === null) {
+                        // 设置局部变量
+                        videoRatioWidth = videoElement.videoWidth;
+                        videoRatioHeight = videoElement.videoHeight;
+
+                        // 同时设置为全局变量，供HTML使用
+                        videoRatioWidth = videoElement.videoWidth;
+                        videoRatioHeight = videoElement.videoHeight;
+
+                        console.log("视频原始尺寸:", videoRatioWidth, "x", videoRatioHeight);
+                    }
+
+                    // 根据锁定比例和宽度调整高度
+                    if (isRatioLocked) {
+                        customHeight = (customWidth / videoRatioWidth) * videoRatioHeight;
+                    }
+
+                    // 获取容器尺寸
+                    const mediaDiv = elements.mediaElement;
+                    const mediaDivRect = mediaDiv.getBoundingClientRect();
+                    const containerWidth = mediaDivRect.width;
+                    const containerHeight = mediaDivRect.height;
+
+                    // 计算合适的canvas尺寸，确保不超出容器
+                    let canvasWidth = customWidth && customWidth > 0 ? customWidth : videoElement.videoWidth;
+                    let canvasHeight = customHeight && customHeight > 0 ? customHeight : videoElement.videoHeight;
+
+                    // 如果超出容器，进行缩放
+                    if (canvasWidth > containerWidth * 0.9 || canvasHeight > containerHeight * 0.9) {
+                        const scaleFactorW = (containerWidth * 0.9) / canvasWidth;
+                        const scaleFactorH = (containerHeight * 0.9) / canvasHeight;
+                        const scaleFactor = Math.min(scaleFactorW, scaleFactorH);
+
+                        canvasWidth = Math.floor(canvasWidth * scaleFactor);
+                        canvasHeight = Math.floor(canvasHeight * scaleFactor);
+
+                        // 更新自定义尺寸，以便后续使用
+                        customWidth = canvasWidth;
+                        customHeight = canvasHeight;
+
+                        // 更新滑块值
+                        const customWidthSlider = document.getElementById('customWidthSlider');
+                        const customWidthValue = document.getElementById('customWidthValue');
+                        const customHeightSlider = document.getElementById('customHeightSlider');
+                        const customHeightValue = document.getElementById('customHeightValue');
+
+                        if (customWidthSlider && customWidthValue) {
+                            customWidthSlider.value = canvasWidth;
+                            customWidthValue.value = canvasWidth;
+                        }
+
+                        if (customHeightSlider && customHeightValue) {
+                            customHeightSlider.value = canvasHeight;
+                            customHeightValue.value = canvasHeight;
+                        }
+                    }
+
+                    // 设置 canvas 尺寸
+                    canvas.width = canvasWidth;
+                    canvas.height = canvasHeight;
+
+                    // 设置Canvas尺寸样式
+                    canvas.style.width = canvasWidth + 'px';
+                    canvas.style.height = canvasHeight + 'px';
+
+                    // 居中Canvas
+                    const centerX = (containerWidth - canvasWidth) / 2;
+                    const centerY = (containerHeight - canvasHeight) / 2;
+                    canvas.style.left = centerX + 'px';
+                    canvas.style.top = centerY + 'px';
+
+                    // 同步更新位置滑块
+                    const xOffsetSlider = elements.xOffsetSlider;
+                    const xOffsetValue = elements.xOffsetValue;
+                    const yOffsetSlider = elements.yOffsetValue;
+                    const yOffsetValue = elements.yOffsetValue;
+
+                    if (xOffsetSlider && xOffsetValue) {
+                        xOffsetSlider.value = centerX;
+                        xOffsetValue.value = centerX;
+                    }
+
+                    if (yOffsetSlider && yOffsetValue) {
+                        yOffsetSlider.value = centerY;
+                        yOffsetValue.value = centerY;
+                    }
+
+                    console.log('视频流已渲染，Canvas位置：', centerX, centerY);
+
+                    // 开始绘制视频帧
+                    requestAnimationFrame(drawFrame);
+                });
+            } else {
+                // 处理音频流，应用延迟
+                const audioStream = evt.streams[0];
+                const audioElement = document.getElementById('audio');
+
+                // 如果设置了音频延迟且大于0
+                if (audioDelay > 0) {
+                    console.log(`应用音频延迟: ${audioDelay}秒`);
+                    // 创建音频上下文
+                    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+
+                    // 创建源节点
+                    const source = audioContext.createMediaStreamSource(audioStream);
+
+                    // 创建延迟节点
+                    const delayNode = audioContext.createDelay(50); // 最大延迟时间50秒
+                    delayNode.delayTime.value = audioDelay; // 延迟时间已经是秒为单位
+
+                    // 创建目标节点
+                    const destination = audioContext.createMediaStreamDestination();
+
+                    // 连接节点
+                    source.connect(delayNode);
+                    delayNode.connect(destination);
+
+                    // 将处理后的流设置为音频元素的源
+                    audioElement.srcObject = destination.stream;
+
+                    // 新增：为延迟后的音频流添加ASR处理
+                    setupAudioRecognition(destination.stream);
+                } else {
+                    // 没有延迟，直接设置音频源
+                    audioElement.srcObject = audioStream;
+
+                    // 新增：为原始音频流添加ASR处理
+                    // setupAudioRecognition(audioStream);
+                }
+            }
+        });
+
+        elements.startButton.style.display = 'none';
+
+        elements.stopButton.style.display = 'inline-block';
+
+        await negotiate();
+        
+        getDHPersonaText();
+        
+        websocket.connectOCServer();
+    }
+
+    async function negotiate() {
+        try {
+            pc.addTransceiver('video', { direction: 'recvonly' });
+            pc.addTransceiver('audio', { direction: 'recvonly' });
+            
+            // 等待 createOfferAndSetLocalDescription 完成
+            await webrtc.createOfferAndSetLocalDescription(pc);
+            
+            if (pc.signalingState !== "closed") {
+                // 等待 exchangeDescriptions 完成
+                const answer = await webrtc.exchangeDescriptions(pc, pc.localDescription, '/offer');
+                elements.sessionId = answer.sessionid;
+            }
+        } catch (e) {
+            alert(e);
+        }
+    }
+
+    function stop() {
+        elements.stopButton.style.display = 'none';
+        // 显示 start 按钮
+        elements.startButton.style.display = 'block';
+
+        // 清空 canvas
+        if (ctx) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        // // 停止并隐藏 videoElement
+        // if (videoElement) {
+        //     videoElement.pause();
+        //     if (videoElement.srcObject) {
+        //         const tracks = videoElement.srcObject.getTracks();
+        //         tracks.forEach(track => {
+        //             track.stop();
+        //             console.log(`视频轨道已停止: ${track.kind}`);
+        //         });
+        //     }
+        //     videoElement.srcObject = null;
+        //     videoElement.style.display = 'none';
+        // }
+        // // 停止音频播放
+        // const audioElement = elements.audioElement;
+        // if (audioElement && audioElement.srcObject) {
+        //     audioElement.pause();
+        //     const tracks = audioElement.srcObject.getTracks();
+        //     tracks.forEach(track => {
+        //         track.stop();
+        //         console.log(`音频轨道已停止: ${track.kind}`);
+        //     });
+        //     audioElement.srcObject = null;
+        // }
+        // // 关闭WebRTC连接
+        // if (pc) {
+        //     // 首先关闭所有接收器
+        //     if (pc.getReceivers) {
+        //         pc.getReceivers().forEach(receiver => {
+        //             if (receiver.track) {
+        //                 receiver.track.stop();
+        //             }
+        //         });
+        //     }
+            
+        //     // 关闭连接
+        //     console.log('正在关闭WebRTC连接...');
+        //     try {
+        //         pc.close();
+        //         console.log('WebRTC连接已关闭');
+        //         pc = null;
+        //         window.pc = null;
+        //     } catch (e) {
+        //         console.error('关闭WebRTC连接时出错:', e);
+        //     }
+        // }
+
+        // 重置相关变量
+        videoRatioWidth = null;
+        videoRatioHeight = null;
+        isFirstFrame = true;
+        
+        // 使用cleanupResources函数关闭连接和清理资源
+        // 不保存会话数据，因为这是用户主动停止
+        cleanupDHConnectResources({ saveSessionData: false });
+
+        try {
+            // 断开WebSocket连接
+            if (typeof disconnectOCServer === 'function') {
+                disconnectOCServer();
+            }
+        } catch (error) {
+            console.error('断开WebSocket时出错:', error);
+        }
+        
+        console.log('所有资源已清理完毕');
+    }
+
+    function drawFrame() {
+        if (videoElement.paused || videoElement.ended) {
+            return;
+        }
+    
+        // 根据锁定比例和宽度调整高度
+        if (isRatioLocked) {
+            customHeight = (customWidth / videoRatioWidth) * videoRatioHeight;
+        }
+    
+        // 更新 canvas 尺寸 - 使用与视频加载时相同的逻辑
+        canvas.width = customWidth && customWidth > 0 ? customWidth : videoElement.videoWidth;
+        canvas.height = customHeight && customHeight > 0 ? customHeight : videoElement.videoHeight;
+    
+        // 绘制视频帧到 canvas
+        ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
+    
+        // 获取 canvas 上的像素数据
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const data = imageData.data;
+    
+        if (isFirstFrame) {
+            const colorCount = {};
+            let maxCount = 0;
+            // 统计每种颜色的出现次数
+            for (let i = 0; i < data.length; i += 4) {
+                const r = data[i];
+                const g = data[i + 1];
+                const b = data[i + 2];
+                const colorKey = `${r}-${g}-${b}`;
+                if (!colorCount[colorKey]) {
+                    colorCount[colorKey] = 0;
+                }
+                colorCount[colorKey]++;
+                if (colorCount[colorKey] > maxCount) {
+                    maxCount = colorCount[colorKey];
+                    bgColorRGB = { r, g, b };
+                }
+            }
+            isFirstFrame = false;
+        }
+    
+        const bgColorHSV = rgbToHsv(bgColorRGB.r, bgColorRGB.g, bgColorRGB.b);
+    
+        // 绿幕抠图
+        for (let i = 0; i < data.length; i += 4) {
+            const r = data[i];
+            const g = data[i + 1];
+            const b = data[i + 2];
+    
+            // 将当前像素颜色转换为 HSV
+            const pixelHSV = rgbToHsv(r, g, b);
+    
+            // 检查是否在绿幕颜色范围内
+            if (
+                pixelHSV.h >= Math.max(0, bgColorHSV.h - tolerance) && pixelHSV.h <= Math.min(360, bgColorHSV.h + tolerance) &&
+                pixelHSV.s >= Math.max(0, bgColorHSV.s - tolerance) && pixelHSV.s <= Math.min(100, bgColorHSV.s + tolerance) &&
+                pixelHSV.v >= Math.max(0, bgColorHSV.v - tolerance) && pixelHSV.v <= Math.min(100, bgColorHSV.v + tolerance)
+            ) {
+                // 设置透明度为 0
+                data[i + 3] = 0;
+            }
+        }
+    
+        // 应用改进的抗锯齿
+        if (antiAliasingStrength > 0) {
+            applyAntiAliasing(imageData, canvas.width, canvas.height, antiAliasingStrength);
+        }
+    
+        // 将处理后的像素数据放回 canvas
+        ctx.putImageData(imageData, 0, 0);
+    
+        // 控制数字人主体坐标
+        // if (xOffset !== 0 || yOffset !== 0) {
+        //     const tempCanvas = document.createElement('canvas');
+        //     const tempCtx = tempCanvas.getContext('2d');
+        //     tempCanvas.width = canvas.width;
+        //     tempCanvas.height = canvas.height;
+        //     tempCtx.drawImage(canvas, 0, 0);
+        //     ctx.clearRect(0, 0, canvas.width, canvas.height);
+        //     ctx.drawImage(tempCanvas, xOffset, yOffset);
+        // }
+    
+        // 继续绘制下一帧
+        requestAnimationFrame(drawFrame);
+    }
+
+    // 资源清理函数，在页面卸载前执行
+    function cleanupDHConnectResources(options = {}) {
+        console.log('执行资源清理...');
+        const { saveSessionData = false } = options;
+
+        // 保存会话数据（如果需要）
+        if (saveSessionData) { 
+            try {
+                const sessionData = {
+                    sessionId: document.getElementById('sessionid').value,
+                    timestamp: new Date().toISOString(),
+                    messages: []
+                };
+
+                // 获取聊天内容
+                const chatContent = document.getElementById('chat-content');
+                if (chatContent) {
+                    // 保存聊天记录
+                    const chatItems = chatContent.querySelectorAll('.chat-item');
+                    chatItems.forEach(item => {
+                        const isSender = item.classList.contains('sender');
+                        const messageDiv = item.querySelector('div:not(img)');
+                        const message = messageDiv ? messageDiv.textContent : '';
+
+                        sessionData.messages.push({
+                            text: message,
+                            isSender
+                        });
+                    });
+                }
+
+                // 将会话数据保存到localStorage
+                localStorage.setItem('lastSessionData', JSON.stringify(sessionData));
+                console.log('会话数据已保存到localStorage');
+            } catch (e) {
+                console.error('保存会话数据失败:', e);
+            }
+        }
+
+        // 关闭WebSocket连接
+        websocket.disconnectFromServer();
+
+        // 关闭WebRTC连接
+        webrtc.closeConnection(pc, elements.videoElement, elements.audioElement);
+
+        console.log('资源清理完成');
+        return true;
+    }
+
+    function clearMessageInput() {
+        elements.messageInput.value = '';
+    }
+
+    // 处理消息发送逻辑
+    function handleMessageSend() {
+        console.log('正在处理消息发送...');
+        
+        // 从UI模块获取输入值
+        const message = elements.messageInput.value;
+
+        if (!message.trim()) return; // 不发送空消息
+        
+        if (message) {
+            const interrupt = messageInterrupt;
+            const type = messageType;
+            const sessionId = elements.sessionId;
+            
+            // 添加消息到聊天窗口
+            // Chat.addChatMessage(message, true, false, 'text');
+            
+            // 检查是否是控制音乐的命令
+            // const stopMusicResult = MusicPlayer.checkAndStopMusic(message, ['暂停音乐', '音乐暂停', '关闭音乐', '音乐关闭']);
+            // const playMusicResult = MusicPlayer.checkAndPlayMusic(message, ['播放音乐', '音乐继续', '继续播放']);
+            
+            // 如果是音乐控制命令，则不发送到对话系统
+            // if (stopMusicResult || playMusicResult) {
+            //     console.log('检测到音乐控制命令，仅处理音乐控制，不发送到对话系统');
+            //     return;
+            // }
+            
+            // 发送消息到后端
+            sendMessageToServer(message, type, sessionId, interrupt);
+        }
+    }
+
+    // 发送消息到后端
+    async function sendMessageToServer(message, type, sessionId, interrupt) {
+        const data = await request.httpPost('/human', {
+            text: message,
+            type: type,
+            sessionid: sessionId,
+            interrupt: interrupt
+        });
+
+        console.log('后端响应:', data);
+        // 清空输入框
+        clearMessageInput();
+
+        return data; // 返回响应数据，供调用者使用
+    }
+
+    async function getConfigFromServer(sessionId) {
+        const data = await request.httpPost('/get_config', {
+            sessionid: sessionId,
+        });
+
+        console.log('后端响应:', data);
+
+        // 这里其实可以处理一下data.code
+
+        // 清空输入框
+        return data.data; // 返回响应数据，供调用者使用
+    }
+
+    async function getDHPersonaText() {
+        personaText = await getConfigFromServer(elements.sessionId);
+        elements.configSelect.value = personaText;
+    }
+
+    // 数字人基础板块初始化方法
+    function initializeDHModules() {
+        initializeDHVariables();
+        addSystemEventListener();
+        initializeUI();
+    }
+
+    function initializeDHVariables() {
+        console.log("数字人变量初始化");
+        // 变量初始化逻辑
+        canvas = elements.canvas;
+        ctx = canvas.getContext('2d');
+        videoElement = elements.videoElement;
+        messageText = elements.messageInput.value;
+        messageInterrupt = elements.interruptToggle.checked;
+        messageType = elements.messageTypeSelect.value;
+    }
+
+    // 数字人基础板块控件事件绑定方法
+    function addSystemEventListener() {
+
+        // 
+        elements.settingsButton.addEventListener('click', function() {
+            elements.settingsModal.style.display = 'block';
+        });
+
+        elements.closeModalButton.addEventListener('click', function() {
+            elements.settingsModal.style.display = 'none';
+            // modalOverlay.style.display = 'none';
+        });
+
+        // 为关闭按钮添加触摸事件支持
+        elements.closeModalButton.addEventListener('touchend', function(e) {
+            e.preventDefault(); // 防止触摸事件被解释为点击
+            elements.settingsModal.style.display = 'none';
+        });
+
+        elements.dragHandle.addEventListener('mousedown', function(e) {
+            isDraggingModal = true;
+            // 计算鼠标点击位置与面板左上角的偏移
+            const rect = elements.settingsModal.getBoundingClientRect();
+            offsetXModal = e.clientX - rect.left;
+            offsetYModal = e.clientY - rect.top;
+            
+            // 防止拖动时选择其他元素
+            e.preventDefault();
+        });
+
+        // 设置的拖动逻辑处理
+        document.addEventListener('mousemove', function(e) {
+            if (isDraggingModal) {
+                if (!requestId) {
+                    requestId = requestAnimationFrame(() => {
+                        // 计算新位置
+                        const left = e.clientX - offsetXModal;
+                        const top = e.clientY - offsetYModal;
+
+                        // 设置面板位置
+                        elements.settingsModal.style.left = left + 'px';
+                        elements.settingsModal.style.top = top + 'px';
+                        e.stopPropagation(); // 阻止事件冒泡
+
+                        requestId = null;
+                    });
+                }
+            }
+        });
+
+        document.addEventListener('mouseup', function() {
+            isDraggingModal = false;
+        });
+        
+        // 初始化页面时设置当前活动标签页的类
+        elements.tabButtons.forEach(button => {
+            button.addEventListener('click', function() {
+                const tabId = button.getAttribute('data-tab');
+                
+                // 移除所有标签页相关的类
+                elements.tabButtons.forEach(btn => btn.classList.remove('active'));
+                elements.tabContents.forEach(content => content.classList.remove('active'));
+
+                // 添加active类到当前标签和内容
+                button.classList.add('active');
+                document.getElementById(tabId).classList.add('active');
+                
+                // 重置按钮透明度，待解
+                // resetOpacity();
+            });
+        });
+
+        // 纯 ui 逻辑部分结束
+        
+
+
+
+        // 触摸事件处理（移动设备）
+        elements.dragHandle.addEventListener('touchstart', function(e) {
+            if (e.touches.length === 1) {
+                isDraggingModal = true;
+
+                const touch = e.touches[0];
+                const rect = elements.settingsModal.getBoundingClientRect();
+                offsetXModal = touch.clientX - rect.left;
+                offsetYModal = touch.clientY - rect.top;
+
+                // 阻止默认行为
+                e.preventDefault();
+            }
+        });
+
+        document.addEventListener('touchmove', function(e) {
+            if (isDraggingModal && e.touches.length === 1) {
+                const touch = e.touches[0];
+                const left = touch.clientX - offsetXModal;
+                const top = touch.clientY - offsetYModal;  // 修正为使用offsetYModal
+
+                elements.settingsModal.style.left = left + 'px';
+                elements.settingsModal.style.top = top + 'px';
+
+                e.preventDefault();
+            }
+        });
+
+        document.addEventListener('touchend', function() {
+            isDraggingModal = false;
+        });
+
+        // 启动按钮
+        elements.startButton.addEventListener('click', start);
+
+        // 停止按钮
+        elements.stopButton.addEventListener('click', stop);
+        // 连接WebSocket按钮
+        elements.connectWSButton.addEventListener('click', websocket.connectOCServer);
+        // 断开远控链接按钮
+        elements.connectWSButton.addEventListener('click', websocket.disconnectOCServer);
+        // 聊天表单提交处理
+        // const echoForm = document.getElementById('echo-form');
+        // const sendButton = echoForm ? echoForm.querySelector('button[type="button"]') : null;
+        // 为聊天框输入人添加输入监听，将输入文本存入变量
+        elements.messageInput.addEventListener('input', function(e) {
+            messageText = this.value;
+            // console.log("messageText: ", messageText);
+        });
+
+        elements.interruptToggle.addEventListener('change', function() {
+            messageInterrupt = this.checked;
+
+            // 消息打断切换日志打印
+            if (messageInterrupt) {
+                console.log("数字人对话打断已设置");
+            } else {
+                console.log("数字人对话打断已取消");
+            }
+        });
+
+        elements.messageTypeSelect.addEventListener('change', function() {
+            console.log("消息类型已切换为:", this.value);
+            messageType = this.value;
+        })
+
+        elements.configSelect.addEventListener('input', function() {
+            // console.log("人设控制输入：", this.value);
+            personaText = this.value;
+        });
+
+        // 同时为表单和发送按钮添加事件处理
+        // 保留表单提交事件处理，以便回车键可以提交
+        elements.echoForm.addEventListener('submit', function(e) {
+            e.preventDefault(); // 阻止默认提交行为
+            handleMessageSend();
+        });
+
+        // 为发送按钮添加点击事件
+        elements.sendMessageButton.addEventListener('click', function(e) {
+            e.preventDefault();
+            handleMessageSend();
+        });
+    }
+
+    function initializeUI() {
+        // 初始化页面时设置当前活动标签页的类
+        const tabId = elements.activeTabButton.getAttribute('data-tab');
+        document.body.classList.add(`${tabId}-active`);
+    }
+
+    /**
+     * 设置Canvas尺寸（根据视频比例或默认值）
+     */
+    function setupCanvasSize(defaultWidth = 500, defaultHeight = 900) {
+        // 从elements对象获取DOM元素
+        const canvas = elements.canvas;
+
+        // 获取DOM元素引用
+        const customWidthSlider = elements.customWidthSlider;
+        const customWidthValue = elements.customWidthValue;
+        const customHeightSlider = elements.customHeightSlider;
+        const customHeightValue = elements.customHeightValue;
+
+        // 如果canvas尺寸未设置，初始化尺寸
+        if (!canvas.style.width || !canvas.style.height) {
+            let width = defaultWidth, height = defaultHeight;
+
+            // 使用视频原始比例或默认值
+            if (typeof videoRatioWidth === 'number' && typeof videoRatioHeight === 'number' &&
+                videoRatioWidth > 0 && videoRatioHeight > 0) {
+                console.log("使用视频原始比例:", videoRatioWidth, videoRatioHeight);
+
+                if (videoRatioHeight > 1000) {
+                    const scale = 1000 / videoRatioHeight;
+                    height = 1000;
+                    width = Math.round(videoRatioWidth * scale);
+                } else {
+                    width = videoRatioWidth;
+                    height = videoRatioHeight;
+                }
+            } else {
+                console.log("使用默认尺寸:", defaultWidth, "x", defaultHeight);
+            }
+
+            // 使用计算后的宽高设置canvas
+            canvas.style.width = width + 'px';
+            canvas.style.height = height + 'px';
+
+            // 更新全局变量
+            customWidth = width;
+            customHeight = height;
+
+            console.log("设置canvas初始尺寸:", width, "x", height);
+
+            // 更新控件
+            if (customWidthSlider && customWidthValue) {
+                customWidthSlider.value = width;
+                customWidthValue.value = width;
+            }
+
+            if (customHeightSlider && customHeightValue) {
+                customHeightSlider.value = height;
+                customHeightValue.value = height;
+            }
+        }
+
+        return { width: parseInt(canvas.style.width), height: parseInt(canvas.style.height) };
+    }
+
+    /**
+     * 计算并设置Canvas居中位置
+     */
+    function centerCanvasInContainer() {
+        // 从elements对象获取DOM元素
+        const canvas = elements.canvas;
+        const mediaElement = elements.mediaElement;
+
+        // 获取DOM元素引用
+        const xOffsetSlider = elements.xOffsetSlider;
+        const xOffsetValue = elements.xOffsetValue;
+        const yOffsetSlider = elements.yOffsetSlider;
+        const yOffsetValue = elements.yOffsetValue;
+
+        // 获取canvas当前尺寸
+        const canvasWidth = parseInt(canvas.style.width);
+        const canvasHeight = parseInt(canvas.style.height);
+
+        // 获取容器尺寸和位置
+        const mediaDivRect = mediaElement.getBoundingClientRect();
+
+        // 计算居中位置
+        const centerX = Math.round((mediaDivRect.width - canvasWidth) / 2);
+        const centerY = Math.round((mediaDivRect.height - canvasHeight) / 2);
+
+        
+        console.log("mediaDivRect.width:",mediaDivRect.width);
+        console.log("mediaDivRect.height:",mediaDivRect.height);
+        
+        console.log("canvasWidth:",canvasWidth);
+        console.log("canvasHeight:",canvasHeight);
+
+        console.log("centerX:",centerX);
+        console.log("centerY:",centerY);
+        
+
+        // 设置canvas位置
+        canvas.style.left = centerX + 'px';
+        canvas.style.top = centerY + 'px';
+
+        // 更新位置滑块
+        if (xOffsetSlider && xOffsetValue) {
+            xOffsetSlider.value = centerX;
+            xOffsetValue.value = centerX;
+        }
+
+        if (yOffsetSlider && yOffsetValue) {
+            yOffsetSlider.value = centerY;
+            yOffsetValue.value = centerY;
+        }
+
+        // 更新xOffset和yOffset变量
+        xOffset = centerX;
+        yOffset = centerY;
+
+        return { x: centerX, y: centerY };
+    }
+
+    /**
+     * 初始化Canvas尺寸和位置
+     */
+    function initializeCanvas(defaultWidth, defaultHeight) {
+        setupCanvasSize(defaultWidth, defaultHeight);
+        centerCanvasInContainer();
+    }
+
+    //#endregion 方法定义结束
+    //#region 数字人基础板块方法调用部分
+    initializeDHModules();
+    
+    //#endregion 事件绑定部分结束
+
+    //#region 音乐板块方法定义
+    function addDefaultMusic(path, name = null) {
+        // 如果没有提供名称，从路径中提取
+        if (!name) {
+            const parts = path.split('/');
+            name = parts[parts.length - 1];
+        }
+        
+        console.log(`尝试添加预设音乐: ${name} (${path})`);
+        
+        // 检查播放列表中是否已存在该音乐
+        if (addMusicItem) {
+            // 创建音频元素加载音频
+            const audio = new Audio(path);
+            
+            // 监听元数据加载完成事件
+            audio.addEventListener('loadedmetadata', function() {
+                // 创建音乐项
+                const musicItem = {
+                    name: name,
+                    url: path,
+                    fileInfo: {
+                        name: name,
+                        type: 'audio/mp3',
+                        lastModified: new Date().getTime(),
+                        size: 0
+                    }
+                };
+                
+                // 添加到播放列表
+                addMusicItem(musicItem);
+                console.log(`成功添加预设音乐: ${name}`);
+            });
+            
+            // 处理加载错误
+            audio.addEventListener('error', function() {
+                console.error(`预设音乐加载失败: ${path}`);
+            });
+            
+            // 加载音频
+            audio.load();
+        } else {
+            console.log('音乐播放器尚未初始化，将在初始化后添加');
+            // 添加一个DOMContentLoaded事件监听器
+            document.addEventListener('DOMContentLoaded', function checkPlayer() {
+                if (addMusicItem) {
+                    addDefaultMusic(path, name);
+                    document.removeEventListener('DOMContentLoaded', checkPlayer);
+                }
+            });
+        }
+        return true;
+    };
+
+    // 暴露全局添加音乐方法，供外部调用
+    function addMusicItem(musicItem) {
+        // 检查是否已经存在相同名称的音乐
+        const exists = playlist.some(item => item.name === musicItem.name);
+        if (exists) {
+            console.log(`音乐 ${musicItem.name} 已存在于播放列表中`);
+            return false;
+        }
+        
+        // 添加到播放列表
+        playlist.push(musicItem);
+        
+        // 更新播放列表显示
+        updatePlaylistDisplay();
+        
+        // 保存播放列表到localStorage
+        savePlaylistToStorage();
+        
+        console.log(`已添加音乐 ${musicItem.name} 到播放列表`);
+        return true;
+    };
+
+    // 初始化播放器
+    function initPlayer() {
+
+        // 设置音量
+        elements.musicPlayer.volume = elements.volumeSlider.value / 100;
+        
+        // 音量控制
+        elements.volumeSlider.addEventListener('input', function() {
+            const volume = this.value;
+            elements.musicPlayer.volume = volume / 100;
+            elements.volumeValue.textContent = volume + '%';
+        });
+        
+        // 进度条更新
+        elements.musicPlayer.addEventListener('timeupdate', updateProgress);
+        
+        // 进度条拖动
+        elements.progressSlider.addEventListener('input', function() {
+            const seekTime = (elements.musicPlayer.duration * this.value) / 100;
+            elements.musicPlayer.currentTime = seekTime;
+        });
+        
+        // 播放完成事件
+        elements.musicPlayer.addEventListener('ended', handleTrackEnd);
+        
+        // 播放/暂停按钮
+        elements.playPauseBtn.addEventListener('click', togglePlayPause);
+        
+        // 上一曲按钮
+        elements.prevTrackBtn.addEventListener('click', playPreviousTrack);
+        
+        // 下一曲按钮
+        elements.nextTrackBtn.addEventListener('click', playNextTrack);
+        
+        // 文件选择事件
+        elements.musicFileInput.addEventListener('change', handleFileSelect);
+        
+        // 播放选中按钮
+        elements.playSelectedBtn.addEventListener('click', function() {
+            // 如果使用新UI中的选中项
+            if (selectedItemIndex !== -1) {
+                playTrack(selectedItemIndex);
+                return;
+            }
+            
+            // 兼容旧逻辑：使用select的选中项
+            const selectedIndex = elements.musicPlaylist.selectedIndex;
+            if (selectedIndex !== -1) {
+                playTrack(selectedIndex);
+            }
+        });
+        
+        // 移除选中按钮
+        elements.removeSelectedBtn.addEventListener('click', function() {
+            // 如果使用新UI中的选中项
+            let selectedIndex = selectedItemIndex;
+            
+            // 如果没有通过新UI选择，则使用select的选中项
+            if (selectedIndex === -1) {
+                selectedIndex = elements.musicPlaylist.selectedIndex;
+            }
+            
+            if (selectedIndex !== -1) {
+                // 如果移除的是当前播放的曲目
+                if (selectedIndex === currentTrackIndex) {
+                    elements.musicPlayer.pause();
+                    isPlaying = false;
+                    updatePlayPauseButton();
+                    currentTrackIndex = -1;
+                } else if (selectedIndex < currentTrackIndex) {
+                    // 如果移除的曲目在当前播放曲目之前，需要更新索引
+                    currentTrackIndex--;
+                }
+                
+                // 从播放列表中移除
+                playlist.splice(selectedIndex, 1);
+                
+                // 重置选中索引
+                selectedItemIndex = -1;
+                
+                // 更新播放列表显示
+                updatePlaylistDisplay();
+                
+                // 保存播放列表到localStorage
+                savePlaylistToStorage();
+            }
+        });
+        
+        // 清空列表按钮
+        elements.clearPlaylistBtn.addEventListener('click', function() {
+            playlist = [];
+            currentTrackIndex = -1;
+            selectedItemIndex = -1; // 重置选中索引
+            elements.musicPlayer.pause();
+            isPlaying = false;
+            updatePlayPauseButton();
+            updatePlaylistDisplay();
+            elements.nowPlayingInfo.textContent = '未播放任何音乐';
+            
+            // 保存播放列表到localStorage
+            savePlaylistToStorage();
+        });
+        
+        // 不再从localStorage加载播放列表
+        // loadPlaylistFromStorage();
+        
+        // 更新按钮图标
+        updateButtonIcons();
+        
+        // 添加
+        addDefaultMusicList();
+    }
+
+    // 更新按钮图标
+    function updateButtonIcons() {
+        // 上一曲按钮图标 - 优化居中
+        elements.prevTrackBtn.innerHTML = `
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="19 20 9 12 19 4 19 20"></polygon>
+                <line x1="5" y1="19" x2="5" y2="5"></line>
+            </svg>
+        `;
+        
+        // 下一曲按钮图标 - 优化居中
+        elements.nextTrackBtn.innerHTML = `
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="5 4 15 12 5 20 5 4"></polygon>
+                <line x1="19" y1="5" x2="19" y2="19"></line>
+            </svg>
+        `;
+        
+        // 初始化播放/暂停按钮状态
+        updatePlayPauseButton();
+    }
+
+    // 保存播放列表到localStorage（仅保存文件名，不再保存路径以避免安全问题）
+    function savePlaylistToStorage() {
+        try {
+            // 保存名称
+            const playlistNames = playlist.map(track => track.name);
+            localStorage.setItem('music_playlist_names', JSON.stringify(playlistNames));
+
+            // 不再保存文件URL和详细信息
+            // localStorage.setItem('music_playlist_info', JSON.stringify(playlistUrls));
+        } catch (e) {
+            console.error('保存播放列表失败:', e);
+        }
+    }
+
+    // 处理文件选择
+    function handleFileSelect(event) {
+        const files = event.target.files;
+        if (files.length === 0) return;
+        
+        // 不再检查是否有待恢复的播放列表项
+        // 不再尝试匹配并恢复播放列表项
+        // 直接添加所有文件到播放列表
+        for (let i = 0; i < files.length; i++) {
+            const file = files[i];
+            if (file.type.startsWith('audio/')) {
+                playlist.push({
+                    name: file.name,
+                    file: file,
+                    url: URL.createObjectURL(file),
+                    fileInfo: {
+                        name: file.name,
+                        type: file.type,
+                        lastModified: file.lastModified,
+                        size: file.size
+                    }
+                });
+            }
+        }
+        
+        // 更新播放列表显示
+        updatePlaylistDisplay();
+        
+        // 保存播放列表到localStorage
+        savePlaylistToStorage();
+        
+        // 重置文件输入，以便可以再次选择相同的文件
+        elements.musicFileInput.value = '';
+    }
+
+    // 更新播放列表显示
+    function updatePlaylistDisplay() {
+        // 清空原始select元素
+        elements.musicPlaylist.innerHTML = '';
+        
+        // 清空自定义列表元素
+        elements.musicPlaylistUl.innerHTML = '';
+        
+        // 添加新选项
+        if (playlist.length === 0) {
+            // 如果播放列表为空，显示提示信息
+            const emptyItem = document.createElement('li');
+            emptyItem.className = 'playlist-empty-message';
+            emptyItem.style.cssText = 'padding: 10px; text-align: center; color: var(--text-secondary);';
+            emptyItem.textContent = '播放列表为空';
+            elements.musicPlaylistUl.appendChild(emptyItem);
+        } else {
+            // 添加新选项到select和自定义列表
+            playlist.forEach((track, index) => {
+                // 添加到原始select (用于保持兼容性)
+                const option = document.createElement('option');
+                option.value = index;
+                option.textContent = track.name;
+                if (index === currentTrackIndex) {
+                    option.selected = true;
+                }
+                // 如果没有文件URL，标记为待恢复
+                if (!track.url) {
+                    option.disabled = true;
+                }
+                elements.musicPlaylist.appendChild(option);
+                
+                // 添加到自定义列表
+                const li = document.createElement('li');
+                li.dataset.index = index;
+                li.className = 'playlist-item';
+                
+                // 应用当前播放和选中状态的类
+                if (index === currentTrackIndex) {
+                    li.classList.add('playing');
+                }
+                
+                if (index === selectedItemIndex) {
+                    li.classList.add('selected');
+                }
+                
+                // 如果没有文件URL，标记为待恢复
+                if (!track.url) {
+                    li.classList.add('pending-restore');
+                }
+                
+                // 列表项目内容
+                const nameSpan = document.createElement('span');
+                nameSpan.className = 'track-name';
+                nameSpan.textContent = track.name;
+                li.appendChild(nameSpan);
+                
+                // 对于待恢复的文件，添加待恢复标记
+                if (!track.url) {
+                    const pendingIcon = document.createElement('span');
+                    pendingIcon.className = 'pending-icon';
+                    pendingIcon.innerHTML = `
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 5px;">
+                            <polyline points="23 4 23 10 17 10"></polyline>
+                            <polyline points="1 20 1 14 7 14"></polyline>
+                            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                        </svg>
+                    `;
+                    pendingIcon.title = "等待恢复文件";
+                    li.appendChild(pendingIcon);
+                    
+                    // 待恢复的项目不能点击
+                    li.style.opacity = "0.7";
+                    li.style.cursor = "not-allowed";
+                } else {
+                    // 点击和触摸事件处理
+                    function selectItem() {
+                        // 更新选中状态
+                        const prevSelected = elements.musicPlaylistUl.querySelector('.playlist-item.selected');
+                        if (prevSelected) {
+                            prevSelected.classList.remove('selected');
+                        }
+                        
+                        li.classList.add('selected');
+                        selectedItemIndex = index;
+                        
+                        // 同步更新select的选中项
+                        elements.musicPlaylist.selectedIndex = index;
+                    }
+                    
+                    // 鼠标点击事件
+                    li.addEventListener('click', selectItem);
+                    
+                    // 移动端触摸事件增强
+                    let touchStartTime = 0;
+                    let touchTimeout = null;
+                    
+                    li.addEventListener('touchstart', function(e) {
+                        touchStartTime = Date.now();
+                        
+                        // 300ms后视为长按，选择项目
+                        touchTimeout = setTimeout(function() {
+                            selectItem();
+                            // 添加视觉反馈 - 使用active伪类的效果，无需设置样式
+                        }, 300);
+                    }, { passive: true });
+                    
+                    li.addEventListener('touchend', function(e) {
+                        const touchDuration = Date.now() - touchStartTime;
+                        
+                        clearTimeout(touchTimeout);
+                        
+                        // 短按（小于300ms）且不是滚动操作，视为点击
+                        if (touchDuration < 300) {
+                            selectItem();
+                        }
+                        
+                        // 双击播放：500ms内两次点击
+                        if (li.dataset.lastTouch && Date.now() - li.dataset.lastTouch < 500) {
+                            playTrack(index);
+                            li.dataset.lastTouch = 0; // 重置，避免连续触发
+                        } else {
+                            li.dataset.lastTouch = Date.now();
+                        }
+                    });
+                    
+                    li.addEventListener('touchmove', function(e) {
+                        // 如果是滚动操作，取消长按计时
+                        clearTimeout(touchTimeout);
+                    }, { passive: true });
+                    
+                    // 双击播放功能
+                    li.addEventListener('dblclick', function() {
+                        playTrack(index);
+                    });
+                }
+                
+                elements.musicPlaylistUl.appendChild(li);
+            });
+        }
+    }
+
+    // 播放指定曲目
+    function playTrack(index) {
+        if (index < 0 || index >= playlist.length) return;
+        
+        // 检查是否有URL可播放
+        if (!playlist[index].url) {
+            elements.nowPlayingInfo.textContent = `无法播放:「${playlist[index].name}」- 请先选择音乐文件恢复播放列表`;
+            return;
+        }
+        
+        currentTrackIndex = index;
+        const track = playlist[index];
+        
+        // 设置音频源
+        elements.musicPlayer.src = track.url;
+        elements.musicPlayer.load();
+        
+        // 开始播放
+        elements.musicPlayer.play()
+            .then(() => {
+                isPlaying = true;
+                updatePlayPauseButton();
+                elements.nowPlayingInfo.textContent = `正在播放: ${track.name}`;
+                updatePlaylistDisplay();
+                
+                // 重置循环计数器
+                loopCounter = 0;
+            })
+            .catch(error => {
+                console.error('播放失败:', error);
+                elements.nowPlayingInfo.textContent = `播放失败: ${error.message}`;
+                isPlaying = false;
+                updatePlayPauseButton();
+            });
+    }
+
+    // 播放/暂停切换
+    function togglePlayPause() {
+        if (playlist.length === 0) return;
+        
+        if (currentTrackIndex === -1) {
+            // 如果没有正在播放的曲目，从列表第一首开始
+            playTrack(0);
+        } else {
+            if (isPlaying) {
+                elements.musicPlayer.pause();
+                isPlaying = false;
+                updatePlayPauseButton();
+            } else {
+                elements.musicPlayer.play()
+                    .then(() => {
+                        isPlaying = true;
+                        updatePlayPauseButton();
+                    })
+                    .catch(error => {
+                        console.error('播放失败:', error);
+                    });
+            }
+        }
+    }
+
+    // 更新播放/暂停按钮状态
+    function updatePlayPauseButton() {
+        if (isPlaying) {
+            elements.playPauseBtn.innerHTML = `
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="6" y="4" width="4" height="16"></rect>
+                    <rect x="14" y="4" width="4" height="16"></rect>
+                </svg>
+            `;
+        } else {
+            elements.playPauseBtn.innerHTML = `
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                </svg>
+            `;
+        }
+    }
+
+    // 播放上一曲
+    function playPreviousTrack() {
+        if (playlist.length === 0) return;
+        
+        let index = currentTrackIndex - 1;
+        if (index < 0) {
+            index = playlist.length - 1; // 循环到最后一首
+        }
+        
+        playTrack(index);
+    }
+
+    // 播放下一曲
+    function playNextTrack() {
+        if (playlist.length === 0) return;
+        
+        let index;
+        const loopMode = elements.loopModeSelect.value;
+        
+        if (loopMode === 'random') {
+            // 随机播放
+            index = Math.floor(Math.random() * playlist.length);
+        } else {
+            // 顺序播放
+            index = currentTrackIndex + 1;
+            if (index >= playlist.length) {
+                index = 0; // 循环到第一首
+            }
+        }
+        
+        playTrack(index);
+    }
+
+    // 更新进度条
+    function updateProgress() {
+        if (elements.musicPlayer.duration) {
+            const percent = (elements.musicPlayer.currentTime / elements.musicPlayer.duration) * 100;
+            elements.progressBar.style.width = percent + '%';
+            elements.progressSlider.value = percent;
+            
+            // 更新时间显示
+            elements.currentTimeDisplay.textContent = formatTime(elements.musicPlayer.currentTime);
+            elements.totalTimeDisplay.textContent = formatTime(elements.musicPlayer.duration);
+        }
+    }
+
+    // 格式化时间（秒 -> MM:SS）
+    function formatTime(seconds) {
+        const mins = Math.floor(seconds / 60);
+        const secs = Math.floor(seconds % 60);
+        return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    }
+
+    // 处理曲目播放结束
+    function handleTrackEnd() {
+        const loopMode = elements.loopModeSelect.value;
+        const loopCount = parseInt(elements.loopCountInput.value);
+        const loopInterval = parseInt(elements.loopIntervalInput.value);
+        
+        // 临时设置为非播放状态
+        isPlaying = false;
+        updatePlayPauseButton();
+        
+        // 清除可能存在的定时器
+        if (loopTimerId) {
+            clearTimeout(loopTimerId);
+            loopTimerId = null;
+        }
+        
+        if (loopMode === 'single') {
+            // 单曲循环
+            loopCounter++;
+            
+            // 检查是否达到循环次数限制
+            if (loopCount === 0 || loopCounter < loopCount) {
+                // 在间隔后重新播放
+                loopTimerId = setTimeout(() => {
+                    elements.musicPlayer.currentTime = 0;
+                    elements.musicPlayer.play()
+                        .then(() => {
+                            isPlaying = true;
+                            updatePlayPauseButton();
+                        })
+                        .catch(error => {
+                            console.error('重新播放失败:', error);
+                            isPlaying = false;
+                            updatePlayPauseButton();
+                        });
+                }, loopInterval * 1000);
+            } else {
+                // 循环次数已达上限，播放下一曲
+                playNextTrack();
+            }
+        } else if (loopMode === 'list' || loopMode === 'random') {
+            // 列表循环或随机播放
+            // 在间隔后播放下一曲
+            loopTimerId = setTimeout(() => {
+                playNextTrack();
+            }, loopInterval * 1000);
+        } else if (loopMode === 'no-loop') {
+            // 不循环，但如果不是最后一首歌，仍然播放下一首
+            if (currentTrackIndex < playlist.length - 1) {
+                loopTimerId = setTimeout(() => {
+                    playNextTrack();
+                }, loopInterval * 1000);
+            } else {
+                isPlaying = false;
+                updatePlayPauseButton();
+            }
+        }
+    }
+
+    function addDefaultMusicList() {
+        // 添加默认背景音乐，只需一行代码
+        console.log("加载默认背景音乐");
+        addDefaultMusic('./static/music/bgm.mp3');
+        addDefaultMusic('./static/music/bgm1.mp3');
+    
+        // 后续如需添加更多预设音乐，只需添加类似下面的代码：
+        // addDefaultMusic('./static/music/另一首音乐.mp3');
+        // addDefaultMusic('./static/music/custom.mp3', '自定义名称');
+    };
+    //#endregion 变量方法结束
+    
+
+});

@@ -7,6 +7,7 @@ class LoadingAnimation {
             onComplete: options.onComplete || null,
             parentSelector: options.parentSelector || 'body',
             autoStart: options.autoStart !== undefined ? options.autoStart : true,
+            loadDuration: options.loadDuration || 1500,
             duration: options.duration || 800,
             particleInterval: options.particleInterval || 30,
             customStyles: options.customStyles || null
@@ -456,25 +457,29 @@ class LoadingAnimation {
     // 开始加载动画
     startLoading() {
         const { percentageElement } = this.elements;
-        
-        // 模拟加载过程
+    
+        const totalDuration = this.options.loadDuration || 3000; // 默认 3000ms
+        const intervalTime = 50; // 每 50ms 更新一次
+        const steps = totalDuration / intervalTime; // 总步数
+        const increment = 100 / steps; // 每一步增加多少 %
+    
         let progress = 0;
         this.loadingInterval = setInterval(() => {
-            // 进度递增
-            progress += Math.random() * 5 + 3;
-            
+            progress += increment;
+    
             if (progress >= 100) {
                 progress = 100;
                 clearInterval(this.loadingInterval);
-                
-                // 加载完成，开始透明圆形扩散效果
+    
+                // 加载完成后触发过渡动画
                 this.startTransition();
             }
-            
-            // 更新显示的百分比
+    
+            // 显示整数百分比
             percentageElement.textContent = Math.floor(progress) + '%';
-        }, 50);
+        }, intervalTime);
     }
+    
     
     // 创建一个像素粒子
     createPixelParticle(x, y, delay, size, duration, distance) {

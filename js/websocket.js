@@ -1,4 +1,7 @@
 // WebSocket连接池模块
+import { elements } from './dom.js'
+
+// domInit();
 
 // 连接类型常量
 export const WS_CONNECTION_TYPES = {
@@ -323,7 +326,7 @@ class WebSocketConnection {
  * 初始化WebSocket模块
  * @param {Object} options - 初始化选项
  */
-export function init(options = {}) {
+export function websocketInit(options = {}) {
     // 更新连接配置
     if (options.configs) {
         Object.keys(options.configs).forEach(connType => {
@@ -409,7 +412,7 @@ export function connectOCServer() {
 
     // 设置监听器
     connection.addEventListener('onOpen', () => {
-        updateInfoDiv('<span style="color:#2ec4b6">✓ 远程控制服务连接已建立</span>');
+        updateInfoDiv(`<span style="color:#2ec4b6">✓ 远程控制服务连接已建立</span>`);
 
         // 添加断开连接按钮点击事件
         const disconnectBtn = document.getElementById('disconnect-ws-btn');
@@ -463,23 +466,15 @@ export function disconnectOCServer() {
 
     updateInfoDiv('<span style="color:#ff9f1c">已断开与远程控制服务器的连接</span>');
 
-    // 重置按钮事件
-    const connectBtn = document.getElementById('connect-ws-btn');
-    const disconnectBtn = document.getElementById('disconnect-ws-btn');
+    elements.connectWSButton.onclick = connectOCServer;
 
-    if (connectBtn) {
-        connectBtn.onclick = connectOCServer;
-    }
-
-    if (disconnectBtn) {
-        disconnectBtn.onclick = null;
-    }
+    elements.disconnectWSButton.onclick = null;
 }
 
 /**
  * 断开所有连接
  */
-export function disconnectAll() {
+function disconnectAll() {
     wsConnectionPool.forEach((connection, type) => {
         connection.disconnect();
     });
@@ -537,12 +532,6 @@ export function disconnectFromServer() {
  * @param {string} html - 要显示的HTML内容
  */
 function updateInfoDiv(html) {
-    if (elements.statusElement) {
-        elements.statusElement = html;
-    } else {
-        console.warn("statusElement 不存在");
-    }
+    console.log('elements.statusElement:',elements.statusElement);
+    elements.statusElement.innerHTML = html;
 }
-
-// 导出连接类型常量
-export { WS_CONNECTION_TYPES };

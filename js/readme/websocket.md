@@ -13,7 +13,7 @@ import {
     isConnected,
     getConnection,
     WS_CONNECTION_TYPES
-} from './websocket-pool.js';
+} from './websocket.js';
 ```
 
 ## 2. 初始化模块（可选）

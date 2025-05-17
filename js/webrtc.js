@@ -1,4 +1,4 @@
-import {httpPost} from '../utils/http.js';
+import { httpPost } from '../utils/http.js';
 
 // 创建WebRTC PeerConnection对象
 export function createPeerConnection(config) {
@@ -31,12 +31,25 @@ export function createOfferAndSetLocalDescription(pc) {
 
 // 向指定服务器发送本地描述（offer），获取并设置远程描述（answer）
 export async function exchangeDescriptions(pc, offer, serverUrl) {
-    const response = await httpPost(serverUrl, {
-        sdp: offer.sdp,
-        type: offer.type
-    })
-    const answer = await response.json();
-    return pc.setRemoteDescription(answer);
+    try {
+        // 1. 明确等待 httpPost 的结果
+        const answer = await httpPost(serverUrl, {
+            sdp: offer.sdp,
+            type: offer.type
+        });
+        
+        // 2. 验证 answer 是否符合预期
+        console.log("原始 answer:", answer);
+        
+        // 3. 设置远程描述（注意这也是一个异步操作）
+        await pc.setRemoteDescription(answer);
+        
+        // 4. 返回最终结果
+        return answer;
+    } catch (error) {
+        console.error("设置远程描述失败:", error);
+        throw error;
+    }
 }
 
 // 处理WebRTC连接的视频轨道，返回视频元素方便后续操作

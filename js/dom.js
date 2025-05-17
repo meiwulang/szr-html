@@ -3,19 +3,20 @@ export const elements = {};
 
 let isInitialized = false;
 
-export function init() {
+export function domInit() {
     if (isInitialized) {
         console.warn('DOM管理器已经初始化');
         return;
     }
-    // 执行缓存DOM元素的操作，确保DOM元素被提前获取并缓存
+    // 执行缓存DOM元素到变量的操作，确保DOM元素被提前获取并缓存
     cacheElements();
+    isInitialized = true;
 }
 
 // 缓存常用DOM元素，避免重复查询
 function cacheElements() {
     // ----- 零、必要元素 -----
-    elements.sessionId = document.getElementById('sessionid');
+    elements.sessionId = document.getElementById('sessionid')?.value;
     elements.mainContainer = document.querySelector('.main-container');
     // ----- 测试按钮
     elements.testMediaPlayerButton = document.getElementById('test-media-player-btn');
@@ -28,11 +29,12 @@ function cacheElements() {
 
     // ----- 一、界面直接元素 -----
     // --- (1) 数字人画板元素
-    elements.media = document.getElementById('media');
+    elements.mediaElement = document.getElementById('media');
     elements.canvas = document.getElementById('canvas');
     elements.audioElement = document.getElementById('audio');
     elements.showChatModalButton = document.getElementById('show-chat-modal');
     elements.settingsButton = document.getElementById('settings-button');
+    elements.closeModalButton = document.getElementById('close-modal');
     // ----- 对话框元素
     elements.chatModal = document.getElementById('chat-modal');
     elements.chatContent = document.getElementById('chat-content');
@@ -44,6 +46,12 @@ function cacheElements() {
     // ----- 二、数字人控制面板 -----
     // --- (1) 基础设置面板
     // 1.数字人控制，启动与关闭
+    elements.settingsModal = document.getElementById('settings-modal');
+    elements.tabButtons = document.querySelectorAll('.tab-button');
+    elements.activeTabButton = document.querySelector('.tab-button.active');
+    elements.tabContents = document.querySelectorAll('.tab-content');
+    elements.dragHandle = document.getElementById('drag-handle');
+    elements.useSTUN = document.getElementById('use-stun');
     elements.startButton = document.getElementById('start');
     elements.stopButton = document.getElementById('stop');
     // 2.远程控制，远程WS连接
@@ -51,6 +59,7 @@ function cacheElements() {
     elements.disconWsButton = document.getElementById('disconnect-ws-btn');
     // 3.对话控制，发送对话
     elements.echoForm = document.getElementById('echo-form'); // 对话发送表单
+    elements.sendMessageButton = elements.echoForm ? elements.echoForm.querySelector('button[type="button"]') : null;
     elements.messageInput = document.getElementById('message');
     elements.interruptToggle = document.getElementById('interrupt-toggle');
     elements.messageTypeSelect = document.getElementById('message-type-select');
@@ -80,7 +89,7 @@ function cacheElements() {
     elements.customWidthSlider = document.getElementById('customWidthSlider');  // 数字人宽度滑动条
     elements.customWidthValue = document.getElementById('customWidthValue');  // 数字人宽度输入框
     elements.customHeightSlider = document.getElementById('customHeightSlider');  // 数字人高度滑动条
-    elements.customWidthValue = document.getElementById('customWidthValue');  // 数字人高度输入框
+    elements.customHeightValue = document.getElementById('customHeightValue');  // 数字人高度输入框
     // --- (3) 位置面板
     // 1.数字人缩小后的位置模式
     elements.digitalHumanPositionModeSelect = document.getElementById('digitalHumanPositionMode');  // 播放媒体时数字人缩小后位置模式
