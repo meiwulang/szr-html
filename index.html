@@ -5,45 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>数字人控制面板</title>
     <!-- 添加Face-API.js引用 -->
-    <script src="./vendors/face-api/face-api.js"></script>
-    
-    <!-- 使用模块化方式导入核心JS文件 -->
-    <!-- <script name="core" type="module">
-        // 导入主模块
-        import * as DHSystem from './core/index.js';
-        
-        // 将DHSystem暴露给全局，以便非模块代码可以访问
-        window.DHSystem = DHSystem;
-        window.WebRTC = DHSystem.WebRTC;
-        window.Chat = DHSystem.Chat;
-        window.ASR = DHSystem.ASR;
-        window.Media = DHSystem.Media;
-        window.DHWebSocket = DHSystem.WebSocket; // 修改这行，使用一个不同的名称
-        window.Utils = DHSystem.Utils;
-        window.MusicPlayer = DHSystem.MusicPlayer;
-        window.initializeASRIframe = DHSystem.ASR.initializeASRIframe;
-        
-        // 兼容全局函数
-        window.start = DHSystem.WebRTC.start;
-        window.stop = DHSystem.WebRTC.stop;
-        window.connectOCServer = DHSystem.WebSocket.connectOCServer;
-        window.disconnectFromServer = DHSystem.WebSocket.disconnectFromServer;
-        window.addChatMessage = DHSystem.Chat.addChatMessage;
-        window.checkAndStopMusic = DHSystem.MusicPlayer.checkAndStopMusic;
-        window.checkAndPlayMusic = DHSystem.MusicPlayer.checkAndPlayMusic;
-        
-        // 当DOM加载完成后初始化系统
-        document.addEventListener('DOMContentLoaded', () => {
-            // 添加初始化标记，防止重复初始化
-            window._dhSystemInitialized = true;
-            console.log('通过HTML模块导入初始化数字人系统');
-            // 初始化系统
-            DHSystem.init();
-        });
-    </script> -->
-    
-    <!-- 初始化Face-API模型路径 -->
-    <script>
+    <script src="./vendors/face-api/face-api.js">
         // 初始化Face-API模型路径
         document.addEventListener('DOMContentLoaded', async () => {
             try {

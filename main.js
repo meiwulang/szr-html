@@ -26,6 +26,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let videoElement = null;
     let canvas = null;
     let ctx = null;
+    let animationFrameId = null; // 新增：用于存储动画帧请求ID
 
     // 初始化完成标记
     // let dhCanvasComplete = true;
@@ -37,6 +38,9 @@ document.addEventListener('DOMContentLoaded', function() {
     let videoRatioWidth = null;
     let videoRatioHeight = null;
 
+    // 新增：最大画布渲染分辨率限制
+    let maxCanvasResolution = 900; // 限制最大边长为1200像素
+    
     // 视频处理参数
     let xOffset = 0;
     let yOffset = 0;
@@ -47,6 +51,15 @@ document.addEventListener('DOMContentLoaded', function() {
     let useGreenScreen = false;
     let useHSV = false;
     let audioDelay = 0;
+
+    let initialWidth = 0;
+    let initialHeight = 0;
+
+    // 视频原始比例
+    let aspectRatio = null;
+    let customRatioLocked = false;
+    // 数字人画布比例
+    let customAspectRatio = null;
     
     // 数字人对话发送逻辑
     let messageText = null;
@@ -171,6 +184,11 @@ document.addEventListener('DOMContentLoaded', function() {
                     let canvasWidth = customWidth && customWidth > 0 ? customWidth : videoElement.videoWidth;
                     let canvasHeight = customHeight && customHeight > 0 ? customHeight : videoElement.videoHeight;
 
+                    // 获取初始宽高和初始比例给全局变量
+                    initialWidth = canvasWidth;
+                    initialHeight = canvasHeight;
+                    customAspectRatio = canvasWidth / canvasHeight;
+
                     // 如果超出容器，进行缩放
                     if (canvasWidth > containerWidth * 0.9 || canvasHeight > containerHeight * 0.9) {
                         const scaleFactorW = (containerWidth * 0.9) / canvasWidth;
@@ -234,7 +252,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     console.log('视频流已渲染，Canvas位置：', centerX, centerY);
 
                     // 开始绘制视频帧
-                    requestAnimationFrame(drawFrame);
+                    animationFrameId = requestAnimationFrame(drawFrame);
                 });
             } else {
                 // 处理音频流，应用延迟
@@ -306,6 +324,13 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function stop() {
+
+        // 取消下一个动画帧
+        if (animationFrameId) {
+            cancelAnimationFrame(animationFrameId);
+            animationFrameId = null;
+        }
+
         elements.stopButton.style.display = 'none';
         // 显示 start 按钮
         elements.startButton.style.display = 'block';
@@ -315,30 +340,9 @@ document.addEventListener('DOMContentLoaded', function() {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
         }
 
-        // // 停止并隐藏 videoElement
-        // if (videoElement) {
-        //     videoElement.pause();
-        //     if (videoElement.srcObject) {
-        //         const tracks = videoElement.srcObject.getTracks();
-        //         tracks.forEach(track => {
-        //             track.stop();
-        //             console.log(`视频轨道已停止: ${track.kind}`);
-        //         });
-        //     }
-        //     videoElement.srcObject = null;
-        //     videoElement.style.display = 'none';
-        // }
-        // // 停止音频播放
-        // const audioElement = elements.audioElement;
-        // if (audioElement && audioElement.srcObject) {
-        //     audioElement.pause();
-        //     const tracks = audioElement.srcObject.getTracks();
-        //     tracks.forEach(track => {
-        //         track.stop();
-        //         console.log(`音频轨道已停止: ${track.kind}`);
-        //     });
-        //     audioElement.srcObject = null;
-        // }
+        // 关闭WebRTC连接
+        webrtc.closeConnection(pc, elements.videoElement, elements.audioElement);
+
         // // 关闭WebRTC连接
         // if (pc) {
         //     // 首先关闭所有接收器
@@ -393,9 +397,29 @@ document.addEventListener('DOMContentLoaded', function() {
             customHeight = (customWidth / videoRatioWidth) * videoRatioHeight;
         }
 
-        // 更新 canvas 尺寸 - 使用与视频加载时相同的逻辑
-        canvas.width = customWidth && customWidth > 0 ? customWidth : videoElement.videoWidth;
-        canvas.height = customHeight && customHeight > 0 ? customHeight : videoElement.videoHeight;
+        // 计算显示尺寸
+        const displayWidth = customWidth && customWidth > 0 ? customWidth : videoElement.videoWidth;
+        const displayHeight = customHeight && customHeight > 0 ? customHeight : videoElement.videoHeight;
+
+        // 计算渲染尺寸（限制最大分辨率）
+        let renderWidth = displayWidth;
+        let renderHeight = displayHeight;
+        
+        // 如果任一维度超过最大分辨率，则进行等比例缩放
+        if (renderWidth > maxCanvasResolution || renderHeight > maxCanvasResolution) {
+            const scaleFactor = maxCanvasResolution / Math.max(renderWidth, renderHeight);
+            renderWidth = Math.floor(renderWidth * scaleFactor);
+            renderHeight = Math.floor(renderHeight * scaleFactor);
+            console.log(`Canvas分辨率已限制: ${renderWidth}x${renderHeight}，原尺寸: ${displayWidth}x${displayHeight}`);
+        }
+
+        // 更新 canvas 渲染尺寸
+        canvas.width = renderWidth;
+        canvas.height = renderHeight;
+        
+        // 保持显示尺寸不变
+        canvas.style.width = displayWidth + 'px';
+        canvas.style.height = displayHeight + 'px';
 
         // 绘制视频帧到 canvas
         ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
@@ -425,6 +449,7 @@ document.addEventListener('DOMContentLoaded', function() {
             isFirstFrame = false;
         }
 
+        // 获取背景颜色
         const bgColorHSV = rgbToHsv(bgColorRGB.r, bgColorRGB.g, bgColorRGB.b);
 
         // 绿幕抠图
@@ -467,7 +492,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // }
 
         // 继续绘制下一帧
-        requestAnimationFrame(drawFrame);
+        animationFrameId = requestAnimationFrame(drawFrame);
     }
 
     // 资源清理函数，在页面卸载前执行
@@ -811,6 +836,108 @@ document.addEventListener('DOMContentLoaded', function() {
         };
     }
 
+    function eventWheelHandle(e, element, scaleFactorSpeed = 0.1, isDraggable) {
+        // 检查输入参数
+        if (!element) {
+            console.error("拖动处理函数缺少必要参数");
+            return false;
+        }
+        
+        const scaleFactor = scaleFactorSpeed; // 缩放比例/速度
+
+        console.log('isDraggable', isDraggable);
+
+        if (isDraggable) {
+            
+            // 获取当前画布位置和尺寸
+            let currentWidth = parseInt(element.style.width) || initialWidth;
+            let currentHeight = parseInt(element.style.height) || initialHeight;
+            let currentLeft = parseInt(element.style.left) || 0;
+            let currentTop = parseInt(element.style.top) || 0;
+            
+            // 计算画布中心点坐标（相对于父容器）
+            const centerX = currentLeft + currentWidth / 2;
+            const centerY = currentTop + currentHeight / 2;
+            
+            // 计算新尺寸
+            let newWidth, newHeight;
+            if (e.deltaY < 0) { // 滚轮向上滚动 - 放大
+                newWidth = Math.round(currentWidth * (1 + scaleFactor));
+                if (isRatioLocked) {
+                    // 使用原始比例
+                    newHeight = Math.round(newWidth / aspectRatio);
+                } else if (customRatioLocked) {
+                    // 使用自定义比例
+                    newHeight = Math.round(newWidth / customAspectRatio);
+                } else {
+                    // 未锁定比例但仍保持当前比例进行缩放
+                    const currentRatio = currentHeight > 0 ? currentWidth / currentHeight : aspectRatio;
+                    newHeight = Math.round(newWidth / (isFinite(currentRatio) ? currentRatio : aspectRatio));
+                }
+            } else { // 滚轮向下滚动 - 缩小
+                newWidth = Math.round(currentWidth * (1 - scaleFactor));
+                if (isRatioLocked) {
+                    // 使用原始比例
+                    newHeight = Math.round(newWidth / aspectRatio);
+                } else if (customRatioLocked) {
+                    // 使用自定义比例
+                    newHeight = Math.round(newWidth / customAspectRatio);
+                } else {
+                    // 未锁定比例但仍保持当前比例进行缩放
+                    const currentRatio = currentHeight > 0 ? currentWidth / currentHeight : aspectRatio;
+                    newHeight = Math.round(newWidth / (isFinite(currentRatio) ? currentRatio : aspectRatio));
+                }
+            }
+            
+            // 计算新的左上角坐标，以保持中心点不变
+            const newLeft = Math.round(centerX - newWidth / 2);
+            const newTop = Math.round(centerY - newHeight / 2);
+            
+            // 更新画布显示尺寸和位置
+            element.style.width = newWidth + 'px';
+            element.style.height = newHeight + 'px';
+            element.style.left = newLeft + 'px';
+            element.style.top = newTop + 'px';
+            
+            // 计算渲染尺寸（限制最大分辨率）
+            let renderWidth = newWidth;
+            let renderHeight = newHeight;
+            
+            // 如果任一维度超过最大分辨率，则进行等比例缩放
+            if (renderWidth > maxCanvasResolution || renderHeight > maxCanvasResolution) {
+                const scaleFactor = maxCanvasResolution / Math.max(renderWidth, renderHeight);
+                renderWidth = Math.floor(renderWidth * scaleFactor);
+                renderHeight = Math.floor(renderHeight * scaleFactor);
+                console.log(`Canvas渲染分辨率已限制: ${renderWidth}x${renderHeight}，显示尺寸: ${newWidth}x${newHeight}`);
+            }
+            
+            // 更新canvas实际绘图尺寸，但不超过最大分辨率
+            element.width = renderWidth;
+            element.height = renderHeight;
+            
+            // 新增：更新全局变量，确保drawFrame函数使用新尺寸
+            customWidth = newWidth;
+            customHeight = newHeight;
+            
+            // 更新滑块值和显示内容
+            const customWidthSlider = document.getElementById('customWidthSlider');
+            const customWidthValue = document.getElementById('customWidthValue');
+            const customHeightSlider = document.getElementById('customHeightSlider');
+            const customHeightValue = document.getElementById('customHeightValue');
+            
+            customWidthSlider.value = newWidth;
+            customWidthValue.value = newWidth;
+            customHeightSlider.value = newHeight;
+            customHeightValue.value = newHeight;
+            
+            // 更新位置滑块
+            elements.xOffsetSlider.value = newLeft;
+            elements.xOffsetValue.value = newLeft;
+            elements.yOffsetSlider.value = newTop;
+            elements.yOffsetValue.value = newTop;
+        }
+    }
+
     // 数字人基础板块初始化方法
     function initializeDHModules() {
         initializeDHVariables();
@@ -921,7 +1048,7 @@ document.addEventListener('DOMContentLoaded', function() {
         //             // 添加拖动状态类，抓手状态
         //             elements.canvas.classList.add('dragging');
 
-        //             requestId = requestAnimationFrame(() => {
+        //             requestId = animationFrameId = requestAnimationFrame(() => {
         //                 const mediaDiv = elements.mediaElement;
         //                 const mediaDivRect = mediaDiv.getBoundingClientRect();
         //                 const left = e.clientX - mediaDivRect.left - offsetX;
@@ -952,7 +1079,9 @@ document.addEventListener('DOMContentLoaded', function() {
         //     }
         // });
 
-        // 设置模态框的显示逻辑
+        document.addEventListener('wheel', (e) => eventWheelHandle(e, elements.canvas, 0.1, isSpacePressed));
+
+        // 设置模态框的显示逻辑 
         elements.settingsButton.addEventListener('click', function() {
             elements.settingsModal.style.display = 'block';
         });
@@ -988,7 +1117,7 @@ document.addEventListener('DOMContentLoaded', function() {
         //     if (isDraggingModal) {
         //         if (!requestId) {
         //             elements.settingsModal.classList.add('dragging');
-        //             requestId = requestAnimationFrame(() => {
+        //             requestId = animationFrameId = requestAnimationFrame(() => {
         //                 // 获取窗口尺寸
         //                 const windowWidth = window.innerWidth;
         //                 const windowHeight = window.innerHeight;
@@ -1136,6 +1265,30 @@ document.addEventListener('DOMContentLoaded', function() {
             e.preventDefault();
             handleMessageSend();
         });
+
+        // 添加最大分辨率滑块事件监听
+        if (elements.maxResolutionSlider && elements.maxResolutionValue) {
+            // 初始化显示当前值
+            elements.maxResolutionValue.value = maxCanvasResolution;
+            elements.maxResolutionSlider.value = maxCanvasResolution;
+            
+            // 添加事件监听
+            elements.maxResolutionSlider.addEventListener('input', function() {
+                const newValue = parseInt(this.value);
+                maxCanvasResolution = newValue;
+                elements.maxResolutionValue.value = newValue;
+                console.log("Canvas最大分辨率已设置为:", maxCanvasResolution);
+            });
+            
+            elements.maxResolutionValue.addEventListener('change', function() {
+                const newValue = parseInt(this.value);
+                if (!isNaN(newValue) && newValue > 0) {
+                    maxCanvasResolution = newValue;
+                    elements.maxResolutionSlider.value = newValue;
+                    console.log("Canvas最大分辨率已设置为:", maxCanvasResolution);
+                }
+            });
+        }
     }
 
     function initializeUI() {
