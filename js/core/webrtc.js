@@ -1,4 +1,4 @@
-import { httpPost } from '../utils/http.js';
+import { httpPost } from '../../utils/http.js';
 
 // 创建WebRTC PeerConnection对象
 export function createPeerConnection(config) {

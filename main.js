@@ -1,6 +1,7 @@
-import { elements, domInit } from './js/dom.js'
-import * as websocket from './js/websocket.js'
-import * as webrtc from './js/webrtc.js';
+import { elements, domInit } from './js/core/dom.js'
+import * as websocket from './js/core/websocket.js'
+import * as webrtc from './js/core/webrtc.js';
+
 import { rgbToHsv, applyAntiAliasing } from './utils/graphics.js';
 import * as storage from './utils/storage.js';
 import * as request from './utils/http.js';
@@ -15,6 +16,7 @@ document.addEventListener('DOMContentLoaded', function() {
     window.addEventListener('resize', function() {
         console.log("已监听到窗口大小变化，重新居中数字人canvas");
         centerCanvasInContainer();
+        windowResizeHandler(elements.settingsModal, 20, 20);
     });
     //#endregion
 
@@ -68,7 +70,6 @@ document.addEventListener('DOMContentLoaded', function() {
     let sizeCheckTimeout = null;
 
     // 控制 ui 的变量
-    let isDraggingModal = false;
     let offsetXModal, offsetYModal; // 模态框的偏移坐标
     let requestId; // ui 控制响应id
 
@@ -88,7 +89,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let loopTimerId = null;
     let selectedItemIndex = -1; // 新增：当前选中的项目索引
     //#endregion 变量定义结束
-
+    
     //#region 数字人基础板块方法定义
     function start() {
         // 确保先清理资源，避免多个连接实例
@@ -217,7 +218,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     // 同步更新位置滑块
                     const xOffsetSlider = elements.xOffsetSlider;
                     const xOffsetValue = elements.xOffsetValue;
-                    const yOffsetSlider = elements.yOffsetValue;
+                    const yOffsetSlider = elements.yOffsetSlider;
                     const yOffsetValue = elements.yOffsetValue;
 
                     if (xOffsetSlider && xOffsetValue) {
@@ -282,7 +283,7 @@ document.addEventListener('DOMContentLoaded', function() {
         await negotiate();
         
         getDHPersonaText();
-        
+
         websocket.connectOCServer();
     }
 
@@ -386,23 +387,23 @@ document.addEventListener('DOMContentLoaded', function() {
         if (videoElement.paused || videoElement.ended) {
             return;
         }
-    
+
         // 根据锁定比例和宽度调整高度
         if (isRatioLocked) {
             customHeight = (customWidth / videoRatioWidth) * videoRatioHeight;
         }
-    
+
         // 更新 canvas 尺寸 - 使用与视频加载时相同的逻辑
         canvas.width = customWidth && customWidth > 0 ? customWidth : videoElement.videoWidth;
         canvas.height = customHeight && customHeight > 0 ? customHeight : videoElement.videoHeight;
-    
+
         // 绘制视频帧到 canvas
         ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
-    
+
         // 获取 canvas 上的像素数据
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         const data = imageData.data;
-    
+
         if (isFirstFrame) {
             const colorCount = {};
             let maxCount = 0;
@@ -423,18 +424,18 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             isFirstFrame = false;
         }
-    
+
         const bgColorHSV = rgbToHsv(bgColorRGB.r, bgColorRGB.g, bgColorRGB.b);
-    
+
         // 绿幕抠图
         for (let i = 0; i < data.length; i += 4) {
             const r = data[i];
             const g = data[i + 1];
             const b = data[i + 2];
-    
+
             // 将当前像素颜色转换为 HSV
             const pixelHSV = rgbToHsv(r, g, b);
-    
+
             // 检查是否在绿幕颜色范围内
             if (
                 pixelHSV.h >= Math.max(0, bgColorHSV.h - tolerance) && pixelHSV.h <= Math.min(360, bgColorHSV.h + tolerance) &&
@@ -445,15 +446,15 @@ document.addEventListener('DOMContentLoaded', function() {
                 data[i + 3] = 0;
             }
         }
-    
+
         // 应用改进的抗锯齿
         if (antiAliasingStrength > 0) {
             applyAntiAliasing(imageData, canvas.width, canvas.height, antiAliasingStrength);
         }
-    
+
         // 将处理后的像素数据放回 canvas
         ctx.putImageData(imageData, 0, 0);
-    
+
         // 控制数字人主体坐标
         // if (xOffset !== 0 || yOffset !== 0) {
         //     const tempCanvas = document.createElement('canvas');
@@ -464,7 +465,7 @@ document.addEventListener('DOMContentLoaded', function() {
         //     ctx.clearRect(0, 0, canvas.width, canvas.height);
         //     ctx.drawImage(tempCanvas, xOffset, yOffset);
         // }
-    
+
         // 继续绘制下一帧
         requestAnimationFrame(drawFrame);
     }
@@ -588,6 +589,228 @@ document.addEventListener('DOMContentLoaded', function() {
         elements.configSelect.value = personaText;
     }
 
+
+    // UI 工具方法
+    /**
+     * 添加拖动事件处理
+     * @param {HTMLElement} element - 需要拖动的DOM元素主体
+     * @param {HTMLElement} dragHandle - 触发拖动的把手元素(如果为null，则使用element本身)
+     * @param {Object|number} offsetXVar - X偏移量变量
+     * @param {Object|number} offsetYVar - Y偏移量变量
+     * @param {boolean} checkBoundary - 是否检查边界
+     * @param {string} draggableClass - 可拖动时添加到把手的CSS类
+     * @param {string} draggingClass - 拖动时添加到把手的CSS类
+     * @returns {Function} 清理函数，用于移除事件监听器
+     */
+    function addDraggingEventHandle(element, dragHandle, offsetXVar, offsetYVar, checkBoundary = true, draggableClass = 'draggable', draggingClass = 'dragging', isDraggableFn = () => true) {
+        // 检查输入参数
+        if (!element) {
+            console.error("拖动处理函数缺少必要参数");
+            return false;
+        }
+        
+        // 如果没有提供拖动把手，则使用元素本身
+        dragHandle = dragHandle || element;
+        
+        // 拖动状态标记
+        let isDragging = false;
+        let dragRequestId = null;
+        
+        // 初始应用样式
+        if (draggableClass && typeof isDraggableFn === 'function' && isDraggableFn()) {
+            dragHandle.classList.add(draggableClass);
+        }
+        
+        // 重置拖动状态的辅助函数
+        const resetDraggingState = function() {
+            isDragging = false;
+            
+            // 恢复把手样式
+            if (draggingClass) {
+                dragHandle.classList.remove(draggingClass);
+            }
+            
+            if (draggableClass) {
+                dragHandle.classList.add(draggableClass);
+            }
+            
+            if (dragRequestId) {
+                cancelAnimationFrame(dragRequestId);
+                dragRequestId = null;
+            }
+        };
+        
+        // 鼠标按下事件处理
+        const handleMouseDown = function(e) {
+            if (typeof isDraggableFn === 'function' && !isDraggableFn()) return;
+            isDragging = true;
+            
+            // 添加拖动状态类到把手
+            if (draggingClass) {
+                if (draggableClass) dragHandle.classList.remove(draggableClass);
+                dragHandle.classList.add(draggingClass);
+            }
+            
+            // 计算鼠标点击位置与拖动把手左上角的偏移
+            const rect = dragHandle.getBoundingClientRect();
+            offsetXVar = e.clientX - rect.left;
+            offsetYVar = e.clientY - rect.top;
+            
+            // 防止拖动时选择其他元素
+            e.preventDefault();
+        };
+        
+        // 鼠标移动事件处理
+        const handleMouseMove = function(e) {
+            if (isDragging) {
+                if (!dragRequestId) {
+                    dragRequestId = requestAnimationFrame(() => {
+                        // 获取窗口尺寸
+                        const windowWidth = window.innerWidth;
+                        const windowHeight = window.innerHeight;
+                        
+                        // 获取元素主体尺寸（用于边界检查）
+                        const elementRect = element.getBoundingClientRect();
+                        const elementWidth = elementRect.width;
+                        const elementHeight = elementRect.height;
+                        
+                        // 获取拖动把手相对于元素主体的位置差异
+                        const handleRect = dragHandle.getBoundingClientRect();
+                        const handleOffsetLeft = handleRect.left - elementRect.left;
+                        const handleOffsetTop = handleRect.top - elementRect.top;
+                        
+                        // 计算新位置（考虑把手和主体的相对位置）
+                        let left = e.clientX - offsetXVar - handleOffsetLeft;
+                        let top = e.clientY - offsetYVar - handleOffsetTop;
+                        
+                        // 如果需要边界检查（针对整个元素主体）
+                        if (checkBoundary) {
+                            // 左边界检查
+                            left = Math.max(left, 0);
+                            // 右边界检查 (确保元素完全在屏幕内)
+                            left = Math.min(left, windowWidth - elementWidth);
+                            // 上边界检查
+                            top = Math.max(top, 0);
+                            // 下边界检查 (确保元素完全在屏幕内)
+                            top = Math.min(top, windowHeight - elementHeight);
+                        }
+                        
+                        // 设置元素主体位置
+                        element.style.left = left + "px";
+                        element.style.top = top + "px";
+                        e.stopPropagation(); // 阻止事件冒泡
+                        
+                        dragRequestId = null;
+                    });
+                }
+            }
+        };
+        
+        // 鼠标释放事件处理
+        const handleMouseUp = function() {
+            if (isDragging) {
+                resetDraggingState();
+            }
+        };
+        
+        // 触摸事件处理函数保持类似逻辑，不再重复
+        const handleTouchStart = function(e) {
+            if (typeof isDraggableFn === 'function' && !isDraggableFn()) return; // 阻止拖动
+            if (e.touches.length === 1) {
+                isDragging = true;
+                
+                // 添加拖动状态类到把手
+                if (draggingClass) {
+                    if (draggableClass) dragHandle.classList.remove(draggableClass);
+                    dragHandle.classList.add(draggingClass);
+                }
+                
+                // 计算触摸点与拖动把手左上角的偏移
+                const touch = e.touches[0];
+                const rect = dragHandle.getBoundingClientRect();
+                offsetXVar = touch.clientX - rect.left;
+                offsetYVar = touch.clientY - rect.top;
+                
+                // 防止触摸时的页面滚动
+                e.preventDefault();
+            }
+        };
+        
+        const handleTouchMove = function(e) {
+            if (isDragging && e.touches.length === 1) {
+                const touch = e.touches[0];
+                
+                if (!dragRequestId) {
+                    dragRequestId = requestAnimationFrame(() => {
+                        // 获取窗口尺寸
+                        const windowWidth = window.innerWidth;
+                        const windowHeight = window.innerHeight;
+                        
+                        // 获取元素主体尺寸（用于边界检查）
+                        const elementRect = element.getBoundingClientRect();
+                        const elementWidth = elementRect.width;
+                        const elementHeight = elementRect.height;
+                        
+                        // 获取拖动把手相对于元素主体的位置差异
+                        const handleRect = dragHandle.getBoundingClientRect();
+                        const handleOffsetLeft = handleRect.left - elementRect.left;
+                        const handleOffsetTop = handleRect.top - elementRect.top;
+                        
+                        // 计算新位置（考虑把手和主体的相对位置）
+                        let left = touch.clientX - offsetXVar - handleOffsetLeft;
+                        let top = touch.clientY - offsetYVar - handleOffsetTop;
+                        
+                        // 如果需要边界检查（针对整个元素主体）
+                        if (checkBoundary) {
+                            // 左边界检查
+                            left = Math.max(left, 0);
+                            // 右边界检查 (确保元素完全在屏幕内)
+                            left = Math.min(left, windowWidth - elementWidth);
+                            // 上边界检查
+                            top = Math.max(top, 0);
+                            // 下边界检查 (确保元素完全在屏幕内)
+                            top = Math.min(top, windowHeight - elementHeight);
+                        }
+                        
+                        // 设置元素主体位置
+                        element.style.left = left + "px";
+                        element.style.top = top + "px";
+                        
+                        dragRequestId = null;
+                    });
+                }
+                
+                // 阻止页面滚动等默认行为
+                e.preventDefault();
+            }
+        };
+        
+        const handleTouchEnd = handleMouseUp;
+        
+        // 绑定事件
+        dragHandle.addEventListener("mousedown", handleMouseDown);
+        document.addEventListener("mousemove", handleMouseMove);
+        document.addEventListener("mouseup", handleMouseUp);
+        dragHandle.addEventListener("touchstart", handleTouchStart);
+        document.addEventListener("touchmove", handleTouchMove);
+        document.addEventListener("touchend", handleTouchEnd);
+        
+        // 返回清理函数
+        return function cleanup() {
+            // 移除样式
+            if (draggableClass) dragHandle.classList.remove(draggableClass);
+            if (draggingClass) dragHandle.classList.remove(draggingClass);
+            
+            // 移除事件监听器
+            dragHandle.removeEventListener("mousedown", handleMouseDown);
+            document.removeEventListener("mousemove", handleMouseMove);
+            document.removeEventListener("mouseup", handleMouseUp);
+            dragHandle.removeEventListener("touchstart", handleTouchStart);
+            document.removeEventListener("touchmove", handleTouchMove);
+            document.removeEventListener("touchend", handleTouchEnd);
+        };
+    }
+
     // 数字人基础板块初始化方法
     function initializeDHModules() {
         initializeDHVariables();
@@ -617,19 +840,20 @@ document.addEventListener('DOMContentLoaded', function() {
                 document.body.focus();
             }
         });
-        
         // 页面加载时设置焦点
         window.addEventListener('load', function() {
             document.body.tabIndex = -1;
             document.body.focus();
             console.log('页面已获得焦点');
         });
-        
         document.addEventListener('keydown', function(e) {
             console.log('键盘按下事件触发:', e.code); // 添加调试信息
             if (e.code === 'Space') {
                 if (isAltPressed) {
                     // 如果Alt键已经激活，则不激活空格键功能
+                    return;
+                }
+                if (isSpacePressed) {
                     return;
                 }
                 isSpacePressed = true;
@@ -641,6 +865,9 @@ document.addEventListener('DOMContentLoaded', function() {
             if (e.key === 'Alt') {
                 if (isSpacePressed) {
                     // 如果空格键已经激活，则不激活Alt键功能
+                    return;
+                }
+                if (isAltPressed) {
                     return;
                 }
                 isAltPressed = true; 
@@ -668,62 +895,62 @@ document.addEventListener('DOMContentLoaded', function() {
         });
 
         // 数字人 canvas 鼠标事件处理
-        elements.canvas.addEventListener('mousedown', function(e) {
-            if (isSpacePressed) {
-                isDragging = true;
+        // elements.canvas.addEventListener('mousedown', function(e) {
+        //     if (isSpacePressed) {
+        //         isDragging = true;
 
-                // 添加拖动状态类，抓手状态
-                elements.canvas.classList.remove('draggable');
-                elements.canvas.classList.add('dragging');
+        //         // 添加拖动状态类，抓手状态
+        //         elements.canvas.classList.remove('draggable');
+        //         elements.canvas.classList.add('dragging');
 
-                // 计算鼠标点击位置与Canvas左上角的偏移
-                const rect = elements.canvas.getBoundingClientRect();
-                offsetX = e.clientX - rect.left;
-                offsetY = e.clientY - rect.top;
+        //         // 计算鼠标点击位置与Canvas左上角的偏移
+        //         const rect = elements.canvas.getBoundingClientRect();
+        //         offsetX = e.clientX - rect.left;
+        //         offsetY = e.clientY - rect.top;
 
-                // 防止拖动时选择其他元素
-                e.preventDefault();
-            }
-        });
+        //         // 防止拖动时选择其他元素
+        //         e.preventDefault();
+        //     }
+        // });
 
-        // 数字人 canvas 鼠标事件处理
-        document.addEventListener('mousemove', function(e) {
-            if (isDragging) {
-                if (!requestId) {
+        // // 数字人 canvas 鼠标事件处理
+        // document.addEventListener('mousemove', function(e) {
+        //     if (isDragging) {
+        //         if (!requestId) {
 
-                    // 添加拖动状态类，抓手状态
-                    elements.canvas.classList.add('dragging');
+        //             // 添加拖动状态类，抓手状态
+        //             elements.canvas.classList.add('dragging');
 
-                    requestId = requestAnimationFrame(() => {
-                        const mediaDiv = elements.mediaElement;
-                        const mediaDivRect = mediaDiv.getBoundingClientRect();
-                        const left = e.clientX - mediaDivRect.left - offsetX;
-                        const top = e.clientY - mediaDivRect.top - offsetY;
+        //             requestId = requestAnimationFrame(() => {
+        //                 const mediaDiv = elements.mediaElement;
+        //                 const mediaDivRect = mediaDiv.getBoundingClientRect();
+        //                 const left = e.clientX - mediaDivRect.left - offsetX;
+        //                 const top = e.clientY - mediaDivRect.top - offsetY;
 
-                        elements.canvas.style.left = left + 'px';
-                        elements.canvas.style.top = top + 'px';
+        //                 elements.canvas.style.left = left + 'px';
+        //                 elements.canvas.style.top = top + 'px';
 
-                        elements.xOffsetSlider.value = left;
-                        elements.xOffsetValue.value = left;
-                        elements.yOffsetSlider.value = top;
-                        elements.yOffsetValue.value = top;
+        //                 elements.xOffsetSlider.value = left;
+        //                 elements.xOffsetValue.value = left;
+        //                 elements.yOffsetSlider.value = top;
+        //                 elements.yOffsetValue.value = top;
 
-                        requestId = null;
-                    });
-                }
-            }
-        });
+        //                 requestId = null;
+        //             });
+        //         }
+        //     }
+        // });
 
-        // 数字人 canvas 鼠标事件处理
-        document.addEventListener('mouseup', function() {
-            isDragging = false;
-            // 移除拖动状态类
-            elements.canvas.classList.remove('dragging');
-            if (requestId) {
-                cancelAnimationFrame(requestId);
-                requestId = null;
-            }
-        });
+        // // 数字人 canvas 鼠标事件处理
+        // document.addEventListener('mouseup', function() {
+        //     isDragging = false;
+        //     // 移除拖动状态类
+        //     elements.canvas.classList.remove('dragging');
+        //     if (requestId) {
+        //         cancelAnimationFrame(requestId);
+        //         requestId = null;
+        //     }
+        // });
 
         // 设置模态框的显示逻辑
         elements.settingsButton.addEventListener('click', function() {
@@ -742,76 +969,101 @@ document.addEventListener('DOMContentLoaded', function() {
             elements.settingsModal.style.display = 'none';
         });
 
-        // 设置模态框的头的拖动逻辑
-        elements.dragHandle.addEventListener('mousedown', function(e) {
-            isDraggingModal = true;
+        // 设置模态框的头的拖动逻辑f
+        // elements.dragHandle.addEventListener('mousedown', function(e) {
+        //     isDraggingModal = true;
             
-            // 添加拖动状态类，抓手状态
-            elements.settingsModal.classList.add('dragging');
-            // 计算鼠标点击位置与面板左上角的偏移
-            const rect = elements.settingsModal.getBoundingClientRect();
-            offsetXModal = e.clientX - rect.left;
-            offsetYModal = e.clientY - rect.top;
+        //     // 添加拖动状态类，抓手状态
+        //     elements.settingsModal.classList.add('dragging');
+        //     // 计算鼠标点击位置与面板左上角的偏移
+        //     const rect = elements.settingsModal.getBoundingClientRect();
+        //     offsetXModal = e.clientX - rect.left;
+        //     offsetYModal = e.clientY - rect.top;
             
-            // 防止拖动时选择其他元素
-            e.preventDefault();
-        });
-        // 设置的拖动逻辑处理
-        document.addEventListener('mousemove', function(e) {
-            if (isDraggingModal) {
-                if (!requestId) {
-                    elements.settingsModal.classList.add('dragging');
-                    requestId = requestAnimationFrame(() => {
-                        // 计算新位置
-                        const left = e.clientX - offsetXModal;
-                        const top = e.clientY - offsetYModal;
+        //     // 防止拖动时选择其他元素
+        //     e.preventDefault();
+        // });
+        // // 设置的拖动逻辑处理
+        // document.addEventListener('mousemove', function(e) {
+        //     if (isDraggingModal) {
+        //         if (!requestId) {
+        //             elements.settingsModal.classList.add('dragging');
+        //             requestId = requestAnimationFrame(() => {
+        //                 // 获取窗口尺寸
+        //                 const windowWidth = window.innerWidth;
+        //                 const windowHeight = window.innerHeight;
+                        
+        //                 // 获取模态框尺寸
+        //                 const modalRect = elements.settingsModal.getBoundingClientRect();
+        //                 const modalWidth = modalRect.width;
+        //                 const modalHeight = modalRect.height;
+                        
+        //                 // 计算新位置
+        //                 let left = e.clientX - offsetXModal;
+        //                 let top = e.clientY - offsetYModal;
+                        
+        //                 // 限制位置，防止移出屏幕
+        //                 // 左边界检查
+        //                 left = Math.max(left, 0);
+        //                 // 右边界检查 (确保至少模态框的80%在屏幕内)
+        //                 left = Math.min(left, windowWidth - modalWidth);
+        //                 // 上边界检查
+        //                 top = Math.max(top, 0);
+        //                 // 下边界检查 (确保至少模态框的标题栏在屏幕内，约50px)
+        //                 top = Math.min(top, windowHeight - modalHeight);
 
-                        // 设置面板位置
-                        elements.settingsModal.style.left = left + 'px';
-                        elements.settingsModal.style.top = top + 'px';
-                        e.stopPropagation(); // 阻止事件冒泡
+        //                 // 设置面板位置
+        //                 elements.settingsModal.style.left = left + 'px';
+        //                 elements.settingsModal.style.top = top + 'px';
+        //                 e.stopPropagation(); // 阻止事件冒泡
 
-                        requestId = null;
-                    });
-                }
-            }
-        });
-        document.addEventListener('mouseup', function() {
-            isDraggingModal = false;
-            elements.settingsModal.classList.remove('dragging');
-        });
-        // 触摸事件处理（移动设备）
-        elements.dragHandle.addEventListener('touchstart', function(e) {
-            if (e.touches.length === 1) {
-                isDraggingModal = true;
+        //                 requestId = null;
+        //             });
+        //         }
+        //     }
+        // });
+        // document.addEventListener('mouseup', function() {
+        //     isDraggingModal = false;
+        //     elements.settingsModal.classList.remove('dragging');
+        // });
+        // // 触摸事件处理（移动设备）
+        // elements.dragHandle.addEventListener('touchstart', function(e) {
+        //     if (e.touches.length === 1) {
+        //         isDraggingModal = true;
 
-                const touch = e.touches[0];
-                const rect = elements.settingsModal.getBoundingClientRect();
-                offsetXModal = touch.clientX - rect.left;
-                offsetYModal = touch.clientY - rect.top;
+        //         const touch = e.touches[0];
+        //         const rect = elements.settingsModal.getBoundingClientRect();
+        //         offsetXModal = touch.clientX - rect.left;
+        //         offsetYModal = touch.clientY - rect.top;
 
-                // 阻止默认行为
-                e.preventDefault();
-            }
-        });
-        document.addEventListener('touchmove', function(e) {
-            if (isDraggingModal && e.touches.length === 1) {
-                const touch = e.touches[0];
-                const left = touch.clientX - offsetXModal;
-                const top = touch.clientY - offsetYModal;  // 修正为使用offsetYModal
+        //         // 阻止默认行为
+        //         e.preventDefault();
+        //     }
+        // });
+        // document.addEventListener('touchmove', function(e) {
+        //     if (isDraggingModal && e.touches.length === 1) {
+        //         const touch = e.touches[0];
+        //         const left = touch.clientX - offsetXModal;
+        //         const top = touch.clientY - offsetYModal;  // 修正为使用offsetYModal
 
-                elements.settingsModal.style.left = left + 'px';
-                elements.settingsModal.style.top = top + 'px';
+        //         elements.settingsModal.style.left = left + 'px';
+        //         elements.settingsModal.style.top = top + 'px';
 
-                e.preventDefault();
-            }
-        });
-        document.addEventListener('touchend', function() {
-            isDraggingModal = false;
-        });
+        //         e.preventDefault();
+        //     }
+        // });
+        // document.addEventListener('touchend', function() {
+        //     isDraggingModal = false;
+        // });
         
         // 初始化页面时设置当前活动标签页的类
-        elements.tabButtons.forEach(button => {
+        
+        // 设置模态框的头的拖动封装逻辑
+        addDraggingEventHandle(elements.settingsModal, elements.dragHandle, offsetXModal, offsetYModal, true, 'draggable', 'dragging');
+
+        addDraggingEventHandle(elements.canvas, elements.canvas, 0, 0, false, 'draggable', 'dragging', () => isSpacePressed);
+
+        elements.tabButtons.forEach(button => { 
             button.addEventListener('click', function() {
                 const tabId = button.getAttribute('data-tab');
                 
@@ -1010,6 +1262,81 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     /**
+     * 当窗口大小改变时，确保设置需要的元素保持在视口内
+     */
+    function windowResizeHandler(element, baseNewLeft, baseNewTop) {
+        
+        // 如果模态框未显示，则不处理
+        if (element.style.display === 'none') return;
+        
+        const modalRect = element.getBoundingClientRect();
+        const windowWidth = window.innerWidth;
+        const windowHeight = window.innerHeight;
+        
+        // 获取模态框的当前位置和大小
+        const modalWidth = modalRect.width;
+        const modalHeight = modalRect.height;
+        
+        // 检查模态框是否在视口外，或部分在视口外
+        const isOutsideLeft = modalRect.left < 0;
+        const isOutsideRight = modalRect.right > windowWidth;
+        const isOutsideTop = modalRect.top < 0;
+        const isOutsideBottom = modalRect.bottom > windowHeight;
+        
+        
+        let newLeft = baseNewLeft;
+
+        let newTop = baseNewTop;
+        
+
+        if (isOutsideLeft) {
+            newLeft = baseNewLeft;
+            element.style.left = newLeft + 'px';
+        }
+
+        if (isOutsideRight) {
+            newLeft = windowWidth - modalWidth - baseNewLeft;
+            element.style.left = newLeft + 'px';
+        }
+
+        if (isOutsideTop) {
+            newTop = baseNewTop;
+            element.style.top = newTop + 'px';
+        }
+
+        if (isOutsideBottom) {
+            newTop = windowHeight - modalHeight - baseNewTop;
+            element.style.top = newTop + 'px';
+        }
+        
+        // 如果模态框比窗口还大，则优先显示上部和左部
+        if (modalWidth > windowWidth) {
+            newLeft = baseNewLeft;
+            element.style.left = newLeft + 'px';
+        }
+        
+        if (modalHeight > windowHeight) {
+            newTop = baseNewTop;
+            element.style.top = newTop + 'px';
+        }
+        
+        // 计算新位置（保留原来的位置，除非超出边界）
+        // let newLeft = isOutsideLeft || isOutsideRight ? 20 : modalRect.left;
+        
+        // let newTop = isOutsideTop || isOutsideBottom ? 20 : modalRect.top;
+        
+        
+        // 更新模态框位置（使用left/top定位，避免与right/bottom冲突）
+        // settingModal.style.left = newLeft + 'px';
+        // settingModal.style.top = newTop + 'px';
+        
+        // 清除可能冲突的right/bottom样式
+        element.style.right = 'auto';
+        element.style.bottom = 'auto';
+        
+        console.log('调整设置模态框位置:', newLeft, newTop);
+    }
+    /**
      * 初始化Canvas尺寸和位置
      */
     function initializeCanvas(defaultWidth, defaultHeight) {
@@ -1018,10 +1345,6 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     //#endregion 方法定义结束
-    //#region 数字人基础板块方法调用部分
-    initializeDHModules();
-    
-    //#endregion 事件绑定部分结束
 
     //#region 音乐板块方法定义
     function addDefaultMusic(path, name = null) {
@@ -1524,8 +1847,8 @@ document.addEventListener('DOMContentLoaded', function() {
     function addDefaultMusicList() {
         // 添加默认背景音乐，只需一行代码
         console.log("加载默认背景音乐");
-        addDefaultMusic('./static/music/bgm.mp3');
-        addDefaultMusic('./static/music/bgm1.mp3');
+        addDefaultMusic('./static/audios/musics/bgm.mp3');
+        addDefaultMusic('./static/audios/musics/bgm1.mp3');
     
         // 后续如需添加更多预设音乐，只需添加类似下面的代码：
         // addDefaultMusic('./static/music/另一首音乐.mp3');
@@ -1632,5 +1955,11 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     //#endregion 变量方法结束
     
+    
+    //#region 数字人基础板块方法调用部分
+    initializeDHModules();
+    initPlayer();
+    
+    //#endregion 事件绑定部分结束
 
 });
