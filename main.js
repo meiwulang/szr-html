@@ -143,7 +143,7 @@ document.addEventListener('DOMContentLoaded', function() {
         `);
         
         const fragmentShader = createShader(gl, gl.FRAGMENT_SHADER, `
-            precision mediump float;
+            precision highp float;
             uniform sampler2D u_image;
             uniform vec3 u_bgColor;
             uniform float u_tolerance;

@@ -178,6 +178,12 @@
         }
         
         #canvasWebGL {
+            image-rendering: high-quality;
+            /* 确保不会因为缩放而模糊 */
+            transform: translateZ(0); /* 启用GPU加速 */
+            backface-visibility: hidden;
+            perspective: 1000px;
+            -webkit-font-smoothing: subpixel-antialiased;
             position: absolute;
             z-index: 1000;
             cursor: default;
