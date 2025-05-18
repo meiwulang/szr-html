@@ -147,6 +147,27 @@
             background-repeat: no-repeat;
         }
 
+        /* 性能监控样式 */
+        #performance-stats {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            background-color: rgba(0, 0, 0, 0.5);
+            color: #fff;
+            padding: 5px 10px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+            pointer-events: none;
+            z-index: 1000;
+            text-shadow: 1px 1px 1px rgba(0, 0, 0, 0.5);
+            display: none; /* 默认隐藏 */
+        }
+
+        #performance-stats.visible {
+            display: block; /* 显示时添加.visible类 */
+        }
+
         #media {
             width: 100%;
             height: 100%;
@@ -155,20 +176,20 @@
             justify-content: center;
             align-items: center;
         }
-
-        #canvas {
+        
+        #canvasWebGL {
             position: absolute;
             z-index: 1000;
             cursor: default;
             transition: var(--transition);
         }
 
-        #canvas.draggable {
+        #canvasWebGL.draggable {
             cursor: grab;
             filter: brightness(1.05);
         }
 
-        #canvas.dragging {
+        #canvasWebGL.dragging {
             cursor: grabbing;
             filter: brightness(1.05);
         }
@@ -404,6 +425,33 @@
             border: 0;
         }
 
+        /* 设置项样式 */
+        .settings-item {
+            margin-bottom: 15px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
+        }
+
+        .settings-label {
+            font-weight: 500;
+            margin-bottom: 8px;
+            color: var(--text-primary, #e0e0e0);
+        }
+
+        .settings-control {
+            display: flex;
+            align-items: center;
+            margin-bottom: 6px;
+        }
+
+        .settings-description {
+            font-size: 12px;
+            color: var(--text-secondary, #a0a0a0);
+            line-height: 1.4;
+        }
+
+
+
         button {
             padding: 10px 16px;
             background-color: var(--primary-color);
@@ -465,7 +513,7 @@
             height: 0;
         }
 
-        .slider {
+        .switch .slider {
             position: absolute;
             cursor: pointer;
             top: 0;
@@ -477,7 +525,7 @@
             border-radius: 34px;
         }
 
-        .slider:before {
+        .switch .slider:before {
             position: absolute;
             content: "";
             height: 18px;
@@ -489,12 +537,17 @@
             border-radius: 50%;
         }
 
-        input:checked + .slider {
+        .switch input:checked + .slider {
             background-color: var(--primary-color);
         }
 
-        input:focus + .slider {
+        .switch input:focus + .slider {
             box-shadow: 0 0 0 3px rgba(67, 97, 238, 0.15);
+        }
+
+        .switch-value {
+            font-size: 13px;
+            color: var(--text-secondary, #a0a0a0);
         }
 
         input:checked + .slider:before {
@@ -1418,8 +1471,10 @@
 
     <div id="media">
         <audio id="audio" autoplay="autoplay"></audio>
-        <canvas id="canvas"></canvas>
+        <!-- <canvas id="canvas"></canvas> -->
+        <canvas id="canvasWebGL"></canvas>
         <div id="canvas-status" class="canvas-status">按住「空格键」可调整数字人，按「Alt」键可调整背景</div>
+        <div id="performance-stats">FPS: 0 | 处理时间: 0ms</div>
     </div>
 
     <!-- 小屏的语音识别按钮 -->
@@ -1909,6 +1964,46 @@
                             <input type="number" class="range-value" id="antialiasingValue" min="0" max="255" value="125">
                         </div>
                     </div>
+                    <!-- <div class="form-group"> -->
+                        <!-- WebGL加速设置 -->
+                        <div class="settings-item">
+                            <div class="settings-label">WebGL加速</div>
+                            <div class="settings-control">
+                                <label class="switch" style="margin-right: 10px;">
+                                    <input type="checkbox" id="useWebGL" checked>
+                                    <span class="slider"></span>
+                                </label>
+                                <span class="switch-value">开启</span>
+                            </div>
+                            <div class="settings-description">使用GPU加速视频处理，大幅提升性能</div>
+                        </div>
+
+                        <!-- WebGL性能设置 -->
+                        <div class="settings-item">
+                            <div class="settings-label">WebGL优化级别</div>
+                            <div class="settings-control">
+                                <select id="webglPerformanceMode">
+                                    <option value="high">高性能（推荐）</option>
+                                    <option value="balanced">平衡</option>
+                                    <option value="compatible">兼容性优先</option>
+                                </select>
+                            </div>
+                            <div class="settings-description">调整WebGL性能和兼容性平衡</div>
+                        </div>
+
+                        <!-- 调试信息显示 -->
+                        <div class="settings-item">
+                            <div class="settings-label">显示性能信息</div>
+                            <div class="settings-control">
+                                <label class="switch" style="margin-right: 10px;">
+                                    <input type="checkbox" id="showPerformanceStats">
+                                    <span class="slider"></span>
+                                </label>
+                                <span class="switch-value">关闭</span>
+                            </div>
+                            <div class="settings-description">在画面角落显示FPS和处理时间</div>
+                        </div>
+                    <!-- </div> -->
                 </div>
 
                 <!-- 将替换到原代码的尺寸设置部分 -->

@@ -31,7 +31,8 @@ function cacheElements() {
     // ----- 一、界面直接元素 -----
     // --- (1) 数字人画板元素
     elements.mediaElement = document.getElementById('media');
-    elements.canvas = document.getElementById('canvas');
+    elements.canvas = document.getElementById('canvasWebGL');
+    // elements.canvasWebGL = document.getElementById('canvasWebGL');
     elements.audioElement = document.getElementById('audio');
     elements.showChatModalButton = document.getElementById('show-chat-modal');
     elements.settingsButton = document.getElementById('settings-button');
@@ -84,6 +85,11 @@ function cacheElements() {
     elements.toleranceValue = document.getElementById('toleranceValue');
     elements.antialiasingSlider = document.getElementById('antialiasingSlider');  // 新增：抗锯齿拖动条
     elements.antialiasingValue = document.getElementById('antialiasingValue');
+    // 新增：WebGL加速设置
+    elements.useWebGL = document.getElementById('useWebGL');
+    elements.webglPerformanceMode = document.getElementById('webglPerformanceMode');
+    elements.showPerformanceStats = document.getElementById('showPerformanceStats');
+    elements.performanceStats = document.getElementById('performance-stats');
     // 5.数字人外观
     elements.originRatioLockCheckbox = document.getElementById('originRatioLockCheckbox');  // 锁定数字人原始原比例
     elements.ratioLockCheckbox = document.getElementById('ratioLockCheckbox');  // 锁定数字人当前比例

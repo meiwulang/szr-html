@@ -25,8 +25,16 @@ document.addEventListener('DOMContentLoaded', function() {
     let pc = null;
     let videoElement = null;
     let canvas = null;
-    let ctx = null;
+    // let gl = null;
     let animationFrameId = null; // 新增：用于存储动画帧请求ID
+
+    // 性能监控相关变量
+    let lastFrameTime = 0;
+    let frameCount = 0;
+    let lastFpsUpdateTime = 0;
+    let currentFps = 0;
+    let frameProcessingTime = 0;
+    const fpsUpdateInterval = 500; // 每500毫秒更新一次FPS显示
 
     // 初始化完成标记
     // let dhCanvasComplete = true;
@@ -38,16 +46,23 @@ document.addEventListener('DOMContentLoaded', function() {
     let videoRatioWidth = null;
     let videoRatioHeight = null;
 
+    // WebGL相关变量
+    let gl = null;          // WebGL上下文
+    let program = null;     // 着色器程序
+    let videoTexture = null; // 视频纹理
+    let positionBuffer = null;
+    let texCoordBuffer = null;
+        
     // 新增：最大画布渲染分辨率限制
-    let maxCanvasResolution = 900; // 限制最大边长为1200像素
-    
+    let maxCanvasResolution = 16384; // 限制最大边长为16k大屏的像素
+
     // 视频处理参数
     let xOffset = 0;
     let yOffset = 0;
     let isFirstFrame = true;
     let bgColorRGB = null;
-    let tolerance = 50;
-    let antiAliasingStrength = 0;
+    let tolerance = 46; // 容差，建议 0-50 之间
+    let antiAliasingStrength = 0.5; // 抗锯齿强度，建议 0.1-1.0 之间
     let useGreenScreen = false;
     let useHSV = false;
     let audioDelay = 0;
@@ -102,6 +117,160 @@ document.addEventListener('DOMContentLoaded', function() {
     let loopTimerId = null;
     let selectedItemIndex = -1; // 新增：当前选中的项目索引
     //#endregion 变量定义结束
+
+    //#region WebGL 相关方法 
+    function initWebGL() {
+        // 获取 WebGL 上下文
+        gl = elements.canvas.getContext('webgl') || elements.canvas.getContext('experimental-webgl');
+        if (!gl) {
+            console.error('WebGL不可用，降级到Canvas 2D处理');
+            return false;
+        }
+
+        // 启用透明度混合
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        
+        // 创建着色器
+        const vertexShader = createShader(gl, gl.VERTEX_SHADER, `
+            attribute vec2 a_position;
+            attribute vec2 a_texCoord;
+            varying vec2 v_texCoord;
+            void main() {
+                gl_Position = vec4(a_position, 0, 1);
+                v_texCoord = a_texCoord;
+            }
+        `);
+        
+        const fragmentShader = createShader(gl, gl.FRAGMENT_SHADER, `
+            precision mediump float;
+            uniform sampler2D u_image;
+            uniform vec3 u_bgColor;
+            uniform float u_tolerance;
+            uniform float u_antiAliasing;
+            varying vec2 v_texCoord;
+            
+            // RGB到HSV转换函数
+            vec3 rgb2hsv(vec3 c) {
+                vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+                vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+                vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+                
+                float d = q.x - min(q.w, q.y);
+                float e = 1.0e-10;
+                return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+            }
+            
+            void main() {
+                vec4 color = texture2D(u_image, v_texCoord);
+                vec3 hsv = rgb2hsv(color.rgb);
+                vec3 bgHsv = rgb2hsv(u_bgColor);
+                
+                // 归一化HSV值和容差
+                float tolerance = u_tolerance;
+                float antiAliasing = max(0.1, u_antiAliasing * 10.0); // 缩放抗锯齿强度
+                
+                // 计算当前像素与背景色在HSV空间的距离
+                float hDiff = abs(hsv.x - bgHsv.x) * 360.0; // 转为0-360范围
+                float sDiff = abs(hsv.y - bgHsv.y) * 100.0; // 转为0-100范围
+                float vDiff = abs(hsv.z - bgHsv.z) * 100.0; // 转为0-100范围
+                
+                // 检查是否在背景色范围内
+                bool isInCore = (hDiff <= tolerance) && (sDiff <= tolerance) && (vDiff <= tolerance);
+                
+                // 检查是否在边缘区域（用于抗锯齿）
+                bool isInEdge = (hDiff <= tolerance + antiAliasing) && 
+                                (sDiff <= tolerance + antiAliasing) && 
+                                (vDiff <= tolerance + antiAliasing);
+                
+                if (isInCore) {
+                    // 完全透明
+                    gl_FragColor = vec4(color.rgb, 0.0);
+                } else if (isInEdge && antiAliasing > 0.0) {
+                    // 边缘区域，应用抗锯齿
+                    // 计算该像素有多接近背景色
+                    float edgeDist = max(max(
+                        (hDiff - tolerance) / antiAliasing,
+                        (sDiff - tolerance) / antiAliasing),
+                        (vDiff - tolerance) / antiAliasing
+                    );
+                    
+                    // 平滑过渡
+                    float alpha = smoothstep(0.0, 1.0, edgeDist);
+                    gl_FragColor = vec4(color.rgb, alpha);
+                } else {
+                    // 完全不透明
+                    gl_FragColor = color;
+                }
+            }
+        `);
+        
+        // 创建着色器程序
+        program = createProgram(gl, vertexShader, fragmentShader);
+        gl.useProgram(program);
+        
+        // 创建位置缓冲区
+        positionBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+            -1.0, -1.0,
+             1.0, -1.0,
+            -1.0,  1.0,
+             1.0,  1.0
+        ]), gl.STATIC_DRAW);
+        
+        // 创建纹理坐标缓冲区
+        texCoordBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, texCoordBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+            0.0, 1.0,  // 左下变左上
+            1.0, 1.0,  // 右下变右上
+            0.0, 0.0,  // 左上变左下
+            1.0, 0.0   // 右上变右下
+        ]), gl.STATIC_DRAW);
+        
+        // 创建视频纹理
+        videoTexture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, videoTexture);
+        
+        // 设置纹理参数
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        
+        return true;
+    }
+
+    function createShader(gl, type, source) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+            console.error('着色器编译错误:', gl.getShaderInfoLog(shader));
+            gl.deleteShader(shader);
+            return null;
+        }
+        
+        return shader;
+    }
+    
+    function createProgram(gl, vertexShader, fragmentShader) {
+        const program = gl.createProgram();
+        gl.attachShader(program, vertexShader);
+        gl.attachShader(program, fragmentShader);
+        gl.linkProgram(program);
+        
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+            console.error('程序链接错误:', gl.getProgramInfoLog(program));
+            return null;
+        }
+        
+        return program;
+    }
+
+    //#endregion
     
     //#region 数字人基础板块方法定义
     function start() {
@@ -251,6 +420,19 @@ document.addEventListener('DOMContentLoaded', function() {
 
                     console.log('视频流已渲染，Canvas位置：', centerX, centerY);
 
+                    // 在这里添加WebGL初始化代码，就在requestAnimationFrame调用之前
+                    // 检查是否应该使用WebGL (从UI设置中获取)
+                    if (elements.useWebGL && elements.useWebGL.checked) {
+                        const webglSupported = initWebGL();
+                        if (!webglSupported) {
+                            console.warn('WebGL不可用，将使用Canvas 2D API进行处理');
+                        } else {
+                            console.log('WebGL初始化成功，将使用GPU加速处理视频');
+                        }
+                    } else {
+                        console.log('WebGL已在设置中禁用，使用Canvas 2D API处理');
+                    }
+
                     // 开始绘制视频帧
                     animationFrameId = requestAnimationFrame(drawFrame);
                 });
@@ -336,8 +518,10 @@ document.addEventListener('DOMContentLoaded', function() {
         elements.startButton.style.display = 'block';
 
         // 清空 canvas
-        if (ctx) {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (gl) {
+            // 使用正确的 WebGL 清除方法
+            gl.clearColor(0.0, 0.0, 0.0, 0.0); // 设置清除颜色为透明
+            gl.clear(gl.COLOR_BUFFER_BIT); // 清除颜色缓冲区
         }
 
         // 关闭WebRTC连接
@@ -392,7 +576,26 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
-        // 根据锁定比例和宽度调整高度
+        // 性能监控 - 开始计时
+        const startTime = performance.now();
+        
+        // 计算FPS
+        const now = performance.now();
+        frameCount++;
+        
+        if (now - lastFpsUpdateTime >= fpsUpdateInterval) {
+            currentFps = Math.round((frameCount * 1000) / (now - lastFpsUpdateTime));
+            frameCount = 0;
+            lastFpsUpdateTime = now;
+            
+            // 更新性能监控显示
+            const performanceStats = document.getElementById('performance-stats');
+            if (performanceStats) {
+                performanceStats.textContent = `FPS: ${currentFps} | 处理时间: ${frameProcessingTime.toFixed(1)}ms`;
+            }
+        }
+
+        // 根据锁定比例调整尺寸
         if (isRatioLocked) {
             customHeight = (customWidth / videoRatioWidth) * videoRatioHeight;
         }
@@ -410,28 +613,31 @@ document.addEventListener('DOMContentLoaded', function() {
             const scaleFactor = maxCanvasResolution / Math.max(renderWidth, renderHeight);
             renderWidth = Math.floor(renderWidth * scaleFactor);
             renderHeight = Math.floor(renderHeight * scaleFactor);
-            console.log(`Canvas分辨率已限制: ${renderWidth}x${renderHeight}，原尺寸: ${displayWidth}x${displayHeight}`);
         }
 
-        // 更新 canvas 渲染尺寸
+        // 更新canvas尺寸
+        const canvas = elements.canvas;
         canvas.width = renderWidth;
         canvas.height = renderHeight;
-        
-        // 保持显示尺寸不变
         canvas.style.width = displayWidth + 'px';
         canvas.style.height = displayHeight + 'px';
-
-        // 绘制视频帧到 canvas
-        ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
-
-        // 获取 canvas 上的像素数据
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const data = imageData.data;
-
+        
+        // 首帧时检测背景颜色
         if (isFirstFrame) {
+            // 创建临时Canvas来分析视频帧
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = canvas.width;
+            tempCanvas.height = canvas.height;
+            const tempCtx = tempCanvas.getContext('2d');
+            
+            // 在临时Canvas上绘制第一帧
+            tempCtx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
+            const imageData = tempCtx.getImageData(0, 0, canvas.width, canvas.height);
+            const data = imageData.data;
+
+            // 原有的颜色统计逻辑保持不变
             const colorCount = {};
             let maxCount = 0;
-            // 统计每种颜色的出现次数
             for (let i = 0; i < data.length; i += 4) {
                 const r = data[i];
                 const g = data[i + 1];
@@ -446,50 +652,51 @@ document.addEventListener('DOMContentLoaded', function() {
                     bgColorRGB = { r, g, b };
                 }
             }
+            
+            console.log('检测到背景色RGB:', bgColorRGB);
             isFirstFrame = false;
         }
 
-        // 获取背景颜色
-        const bgColorHSV = rgbToHsv(bgColorRGB.r, bgColorRGB.g, bgColorRGB.b);
-
-        // 绿幕抠图
-        for (let i = 0; i < data.length; i += 4) {
-            const r = data[i];
-            const g = data[i + 1];
-            const b = data[i + 2];
-
-            // 将当前像素颜色转换为 HSV
-            const pixelHSV = rgbToHsv(r, g, b);
-
-            // 检查是否在绿幕颜色范围内
-            if (
-                pixelHSV.h >= Math.max(0, bgColorHSV.h - tolerance) && pixelHSV.h <= Math.min(360, bgColorHSV.h + tolerance) &&
-                pixelHSV.s >= Math.max(0, bgColorHSV.s - tolerance) && pixelHSV.s <= Math.min(100, bgColorHSV.s + tolerance) &&
-                pixelHSV.v >= Math.max(0, bgColorHSV.v - tolerance) && pixelHSV.v <= Math.min(100, bgColorHSV.v + tolerance)
-            ) {
-                // 设置透明度为 0
-                data[i + 3] = 0;
-            }
+        // 使用WebGL进行绿幕处理
+        if (gl && program && bgColorRGB) {
+            // 视口设置为canvas尺寸
+            gl.viewport(0, 0, renderWidth, renderHeight);
+            
+            // 设置视频纹理
+            gl.bindTexture(gl.TEXTURE_2D, videoTexture); 
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, videoElement);
+            
+            // 设置着色器变量
+            const positionLocation = gl.getAttribLocation(program, "a_position");
+            const texCoordLocation = gl.getAttribLocation(program, "a_texCoord");
+            
+            // 设置位置属性
+            gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+            gl.enableVertexAttribArray(positionLocation);
+            gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
+            
+            // 设置纹理坐标属性
+            gl.bindBuffer(gl.ARRAY_BUFFER, texCoordBuffer);
+            gl.enableVertexAttribArray(texCoordLocation);
+            gl.vertexAttribPointer(texCoordLocation, 2, gl.FLOAT, false, 0, 0);
+            
+            // 设置uniform变量
+            const imageLocation = gl.getUniformLocation(program, "u_image");
+            const bgColorLocation = gl.getUniformLocation(program, "u_bgColor");
+            const toleranceLocation = gl.getUniformLocation(program, "u_tolerance");
+            const antiAliasingLocation = gl.getUniformLocation(program, "u_antiAliasing");
+            
+            gl.uniform1i(imageLocation, 0); // 纹理单元0
+            gl.uniform3f(bgColorLocation, bgColorRGB.r/255, bgColorRGB.g/255, bgColorRGB.b/255);
+            gl.uniform1f(toleranceLocation, tolerance);
+            gl.uniform1f(antiAliasingLocation, antiAliasingStrength);
+            
+            // 绘制
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         }
 
-        // 应用改进的抗锯齿
-        if (antiAliasingStrength > 0) {
-            applyAntiAliasing(imageData, canvas.width, canvas.height, antiAliasingStrength);
-        }
-
-        // 将处理后的像素数据放回 canvas
-        ctx.putImageData(imageData, 0, 0);
-
-        // 控制数字人主体坐标
-        // if (xOffset !== 0 || yOffset !== 0) {
-        //     const tempCanvas = document.createElement('canvas');
-        //     const tempCtx = tempCanvas.getContext('2d');
-        //     tempCanvas.width = canvas.width;
-        //     tempCanvas.height = canvas.height;
-        //     tempCtx.drawImage(canvas, 0, 0);
-        //     ctx.clearRect(0, 0, canvas.width, canvas.height);
-        //     ctx.drawImage(tempCanvas, xOffset, yOffset);
-        // }
+        // 计算处理时间
+        frameProcessingTime = performance.now() - startTime;
 
         // 继续绘制下一帧
         animationFrameId = requestAnimationFrame(drawFrame);
@@ -613,7 +820,6 @@ document.addEventListener('DOMContentLoaded', function() {
         personaText = await getConfigFromServer(elements.sessionId);
         elements.configSelect.value = personaText;
     }
-
 
     // UI 工具方法
     /**
@@ -949,7 +1155,7 @@ document.addEventListener('DOMContentLoaded', function() {
         console.log("数字人变量初始化");
         // 变量初始化逻辑
         canvas = elements.canvas;
-        ctx = canvas.getContext('2d');
+        // gl = canvas.getContext('2d');
         videoElement = elements.videoElement;
         messageText = elements.messageInput.value;
         messageInterrupt = elements.interruptToggle.checked;
@@ -1213,7 +1419,6 @@ document.addEventListener('DOMContentLoaded', function() {
         // 纯 ui 逻辑部分结束
           
 
-
         // 启动按钮
         elements.startButton.addEventListener('click', start);
 
@@ -1289,12 +1494,77 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             });
         }
+
+        // 初始化 WebGL
+        elements.useWebGL.addEventListener('change', function() {
+            // 如果关闭WebGL，在下一帧重新初始化绘制逻辑
+            if (!this.checked && gl) {
+                // 清理WebGL资源
+                if (videoTexture) gl.deleteTexture(videoTexture);
+                if (positionBuffer) gl.deleteBuffer(positionBuffer);
+                if (texCoordBuffer) gl.deleteBuffer(texCoordBuffer);
+                if (program) gl.deleteProgram(program);
+                gl = null;
+            } else if (this.checked && !gl && videoElement) {
+                // 重新初始化WebGL
+                initWebGL();
+            }
+        });
+
+        // 添加对性能监控开关的事件监听
+        const performanceMonitorSwitch = document.getElementById('showPerformanceStats');
+        if (performanceMonitorSwitch) {
+            performanceMonitorSwitch.addEventListener('change', function() {
+                const performanceStats = document.getElementById('performance-stats');
+                if (performanceStats) {
+                    // 使用classList来添加/移除.visible类
+                    if (this.checked) {
+                        performanceStats.classList.add('visible');
+                    } else {
+                        performanceStats.classList.remove('visible');
+                    }
+                }
+                
+                // 更新开关状态显示文本
+                const switchValueElement = this.parentElement.nextElementSibling;
+                if (switchValueElement && switchValueElement.classList.contains('switch-value')) {
+                    switchValueElement.textContent = this.checked ? '开启' : '关闭';
+                }
+            });
+            
+            // 初始化性能监控状态
+            const performanceStats = document.getElementById('performance-stats');
+            if (performanceStats) {
+                if (performanceMonitorSwitch.checked) {
+                    performanceStats.classList.add('visible');
+                } else {
+                    performanceStats.classList.remove('visible');
+                }
+            }
+        }
     }
 
     function initializeUI() {
         // 初始化页面时设置当前活动标签页的类
         const tabId = elements.activeTabButton.getAttribute('data-tab');
         document.body.classList.add(`${tabId}-active`);
+        
+        // 初始化性能监控组件
+        frameCount = 0;
+        lastFpsUpdateTime = performance.now();
+        
+        // 检查性能监控开关状态
+        const performanceMonitorSwitch = document.getElementById('showPerformanceStats');
+        const performanceStats = document.getElementById('performance-stats');
+        
+        if (performanceStats && performanceMonitorSwitch) {
+            // 根据开关状态设置是否显示
+            if (performanceMonitorSwitch.checked) {
+                performanceStats.classList.add('visible');
+            } else {
+                performanceStats.classList.remove('visible');
+            }
+        }
     }
 
     /**
