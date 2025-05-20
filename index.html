@@ -1469,18 +1469,49 @@
             -moz-appearance: none;
             appearance: none;
         } */
+
+        /* CSS 样式 */
+        #background-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            overflow: hidden;
+        }
+
+        #background-video, #background-gif, #background-image {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: opacity 0.5s ease;
+            opacity: 0;
+        }
+
+        #background-video.active, #background-gif.active, #background-image.active {
+            opacity: 1;
+        }
     </style>
 
 </head>
 <body>
 <div class="main-container">
+    <div id="background-container">
+        <div id="background-video"></div>
+        <div id="background-gif"></div>
+        <div id="background-image"></div>
+    </div>
 
     <div id="media">
         <audio id="audio" autoplay="autoplay"></audio>
         <!-- <canvas id="canvas"></canvas> -->
         <canvas id="canvasWebGL"></canvas>
         <div id="canvas-status" class="canvas-status">按住「空格键」可调整数字人，按「Alt」键可调整背景</div>
-        <div id="performance-stats">FPS: 0 | 处理时间: 0ms</div>
+        <div id="performance-stats">FPS: 0 | 帧处理时间: 0ms</div>
     </div>
 
     <!-- 小屏的语音识别按钮 -->
@@ -1801,40 +1832,40 @@
                             
                             <!-- 第一行图片 -->
                             <div class="bg-presets-row">
-                                <div class="bg-preset-item" data-bg-url="static\images/sz-bg1.png">
-                                    <img src="static\images/sz-bg1.png" alt="未来科技横屏1">
+                                <div class="bg-preset-item" data-type="video" data-position="cover" data-src="static\videos/outup.mp4">
+                                    <video src="static\videos/outup.mp4" alt="未来科技横屏1">
                                 </div>
-                                <div class="bg-preset-item" data-bg-url="static\images/sz-bg2.png">
-                                    <img src="static\images/sz-bg2.png" alt="未来科技横屏2">
+                                <div class="bg-preset-item" data-type="gif" data-position="cover" data-src="static\images/test-gif-bg1.gif">
+                                    <img src="static\images/test-gif-bg1.gif" alt="未来科技横屏2">
                                 </div>
                             </div>
                             
                             <!-- 第二行图片 -->
                             <div class="bg-presets-row">
-                                <div class="bg-preset-item" data-bg-url="static\images/sz-bg3.png">
+                                <div class="bg-preset-item" data-type="image" data-position="cover" data-src="static\images/sz-bg3.png">
                                     <img src="static\images/sz-bg3.png" alt="未来科技横屏3">
                                 </div>
-                                <div class="bg-preset-item" data-bg-url="static\images/sz-bg4.png">
+                                <div class="bg-preset-item" data-type="image" data-position="cover" data-src="static\images/sz-bg4.png">
                                     <img src="static\images/sz-bg4.png" alt="未来科技横屏4">
                                 </div>
                             </div>
                             
                             <!-- 第三行图片 -->
                             <div class="bg-presets-row">
-                                <div class="bg-preset-item" data-bg-url="static\images/sz-bg5.png">
+                                <div class="bg-preset-item" data-type="image" data-position="cover" data-src="static\images/sz-bg5.png">
                                     <img src="static\images/sz-bg5.png" alt="未来科技竖屏1">
                                 </div>
-                                <div class="bg-preset-item" data-bg-url="static\images/sz-bg6.png">
+                                <div class="bg-preset-item" data-type="image" data-position="cover" data-src="static\images/sz-bg6.png">
                                     <img src="static\images/sz-bg6.png" alt="未来科技竖屏2">
                                 </div>
                             </div>
                             
                             <!-- 第四行图片 -->
                             <div class="bg-presets-row">
-                                <div class="bg-preset-item" data-bg-url="static\images/sz-bg7.png">
+                                <div class="bg-preset-item" data-type="image" data-position="cover" data-src="static\images/sz-bg7.png">
                                     <img src="static\images/sz-bg7.png" alt="未来科技竖屏3">
                                 </div>
-                                <div class="bg-preset-item" data-bg-url="static\images/sz-bg8.png">
+                                <div class="bg-preset-item" data-type="image" data-position="cover" data-src="static\images/sz-bg8.png">
                                     <img src="static\images/sz-bg8.png" alt="未来科技竖屏4">
                                 </div>
                             </div>
@@ -1862,7 +1893,7 @@
                                 </svg>
                                 选择图片文件
                             </label>
-                            <input type="file" id="backgroundUpload" accept="image/*">
+                            <input type="file" id="backgroundUpload" accept="image/*,video/*,.gif">
                         </div>
                     </div>
                 </div>
@@ -1970,48 +2001,20 @@
                             <input type="number" class="range-value" id="antialiasingValue" min="0" max="255" value="125">
                         </div>
                     </div>
-                    <!-- <div class="form-group"> -->
-                        <!-- WebGL加速设置 -->
-                        <div class="settings-item">
-                            <div class="settings-label">WebGL加速</div>
-                            <div class="settings-control">
-                                <label class="switch" style="margin-right: 10px;">
-                                    <input type="checkbox" id="useWebGL" checked>
-                                    <span class="slider"></span>
-                                </label>
-                                <span class="switch-value">开启</span>
-                            </div>
-                            <div class="settings-description">使用GPU加速视频处理，大幅提升性能</div>
-                        </div>
-
-                        <!-- WebGL性能设置 -->
-                        <div class="settings-item">
-                            <div class="settings-label">WebGL优化级别</div>
-                            <div class="settings-control">
-                                <select id="webglPerformanceMode">
-                                    <option value="high">高性能（推荐）</option>
-                                    <option value="balanced">平衡</option>
-                                    <option value="compatible">兼容性优先</option>
-                                </select>
-                            </div>
-                            <div class="settings-description">调整WebGL性能和兼容性平衡</div>
-                        </div>
-
-                        <!-- 调试信息显示 -->
-                        <div class="settings-item">
-                            <div class="settings-label">显示性能信息</div>
-                            <div class="settings-control">
-                                <label class="switch" style="margin-right: 10px;">
-                                    <input type="checkbox" id="showPerformanceStats">
-                                    <span class="slider"></span>
-                                </label>
-                                <span class="switch-value">关闭</span>
-                            </div>
-                            <div class="settings-description">在画面角落显示FPS和处理时间</div>
-                        </div>
-                    <!-- </div> -->
                 </div>
 
+                <!-- 显示性能信息——开发者选项 -->
+                <div class="modal-section">
+                    <div class="settings-label">显示性能信息——开发者选项</div>
+                    <div class="settings-control">
+                        <label class="switch" style="margin-right: 10px;">
+                            <input type="checkbox" id="showPerformanceStats">
+                            <span class="slider"></span>
+                        </label>
+                        <span class="switch-value">关闭</span>
+                    </div>
+                    <div class="settings-description">在画面左下角显示FPS和每帧处理时间</div>
+                </div>
                 <!-- 将替换到原代码的尺寸设置部分 -->
                 <div class="modal-section">
                     <div class="section-title">

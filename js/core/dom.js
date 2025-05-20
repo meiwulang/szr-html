@@ -27,7 +27,6 @@ function cacheElements() {
     elements.canvasStatus = document.getElementById('canvas-status');
     elements.statusElement = document.getElementById('info_div');
     elements.windowStatusElement = document.getElementById('canvas-status');
-
     // ----- 一、界面直接元素 -----
     // --- (1) 数字人画板元素
     elements.mediaElement = document.getElementById('media');
@@ -70,6 +69,11 @@ function cacheElements() {
     elements.submitConfigButton = document.getElementById('submit-config');
     // --- (2) 外观面板
     // 1.背景图片设置
+    elements.backgroundContainer = document.getElementById('background-container');
+    elements.backgroundVideo = document.getElementById('background-video');
+    elements.backgroundGif = document.getElementById('background-gif');
+    elements.backgroundImage = document.getElementById('background-image');
+    elements.bgPresetItems = document.querySelectorAll('.bg-preset-item');
     elements.backgroundUpload = document.getElementById('backgroundUpload');  // 上传背景图片按钮
     // 2.UI设置
     elements.uiAutoHideSwitch = document.getElementById('uiAutoHideSwitch');
@@ -86,8 +90,6 @@ function cacheElements() {
     elements.antialiasingSlider = document.getElementById('antialiasingSlider');  // 新增：抗锯齿拖动条
     elements.antialiasingValue = document.getElementById('antialiasingValue');
     // 新增：WebGL加速设置
-    elements.useWebGL = document.getElementById('useWebGL');
-    elements.webglPerformanceMode = document.getElementById('webglPerformanceMode');
     elements.showPerformanceStats = document.getElementById('showPerformanceStats');
     elements.performanceStats = document.getElementById('performance-stats');
     // 5.数字人外观
