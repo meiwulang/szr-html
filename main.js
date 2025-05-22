@@ -25,7 +25,7 @@ document.addEventListener('DOMContentLoaded', function() {
     });
     //#endregion
 
-    //#region 数字人基础板块变量定义
+    //#region 系统基础板块变量定义
     let pc = null;
     let videoElement = null;
     let canvas = null;
@@ -138,6 +138,11 @@ document.addEventListener('DOMContentLoaded', function() {
     let bgWidth = null;
     let bgHeight = null;
     let bgFit = "cover";
+
+    // 系统 ui 元素
+    let useBehindUi = false;
+    let useBehindUiTime = 0;
+    let uiHideTimer = null;
 
     // 人脸识别框相关变量
     let faceDetectionContainer = null;
@@ -1610,6 +1615,35 @@ document.addEventListener('DOMContentLoaded', function() {
         return value;
     }
 
+    // 隐藏UI元素的函数
+    function hideUIElements() {
+        if (useBehindUi) {
+            els.uiElements.forEach(element => {
+                if (element) {
+                    element.classList.add('ui-hidden');
+                }
+            });
+        }
+    }
+    // 显示UI元素的函数
+    function showUIElements() {
+        els.uiElements.forEach(element => {
+            if (element) {
+                element.classList.remove('ui-hidden');
+            }
+        });
+        
+        // 重置计时器
+        if (uiHideTimer) {
+            clearTimeout(uiHideTimer);
+            uiHideTimer = null;
+        }
+        
+        // 如果启用了自动隐藏，设置新的计时器
+        if (useBehindUi) {
+            uiHideTimer = setTimeout(hideUIElements, useBehindUiTime);
+        }
+    }
     //#endregion
 
     // 数字人基础板块初始化方法
@@ -1633,6 +1667,15 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // 数字人基础板块控件事件绑定方法
     function addSystemEventListener() {
+        
+        // 监听鼠标移动事件，显示UI并重置计时器
+        document.addEventListener('mousemove', function() {
+            showUIElements();
+        });
+        // 监听触摸事件，显示UI并重置计时器
+        document.addEventListener('touchstart', function() {
+            showUIElements();
+        });
         
         // 数字人控制面板标签页切换
         els.tabButtons.forEach(button => { 
@@ -1962,6 +2005,37 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             // 使用setupCanvasSize更新尺寸，保持中心点不变，添加轻微动画效果
             setupCanvasSize(dhSize.width, dhSize.height, true, true, maxCanvasResolution, 'center', null);
+        });
+
+        // UI 隐藏功能绑定
+        els.uiAutoHideSwitch.addEventListener('change', function() {
+            useBehindUi = this.checked;
+            console.log("useBehindUi", useBehindUi);
+            
+            // 立即应用新设置
+            if (window.uiAutoHideController) {
+                if (useBehindUi) {
+                    // 如果启用自动隐藏，先显示UI，然后启动新的计时器
+                    showUIElements();
+                } else {
+                    // 如果禁用自动隐藏，确保UI是可见的
+                    showUIElements();
+                }
+            }
+        });
+
+        els.uiAutoHideDelay.addEventListener('input', function() {
+            useBehindUiTime = updateSliderAndInput(this, els.uiAutoHideDelayValue, this.value);
+            if (useBehindUi) {
+                showUIElements();
+            }
+        });
+
+        els.uiAutoHideDelayValue.addEventListener('input', function() {
+            useBehindUiTime = updateSliderAndInput(els.uiAutoHideDelay, this, this.value);
+            if (useBehindUi) {
+                showUIElements();
+            }
         });
 
         // 初始化背景上传按钮

@@ -18,6 +18,7 @@ function cacheElements() {
     // ----- 零、必要元素 -----
     elements.sessionId = document.getElementById('sessionid')?.value;
     elements.mainContainer = document.querySelector('.main-container');
+    elements.uiElements = document.querySelectorAll('[data-ui]');
     // ----- 测试按钮
     elements.testMediaPlayerButton = document.getElementById('test-media-player-btn');
     elements.testChatMediaButton = document.getElementById('test-chat-media');
