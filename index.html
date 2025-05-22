@@ -490,7 +490,7 @@
         .button-group {
             display: flex;
             flex-wrap: wrap;
-            gap: 8px;
+            /* gap: 8px; */
         }
 
         /* 开关样式 */
@@ -1510,6 +1510,33 @@
         <audio id="audio" autoplay="autoplay"></audio>
         <!-- <canvas id="canvas"></canvas> -->
         <canvas id="canvasWebGL"></canvas>
+
+        <!-- 人脸检测摄像头（移动到主体中，初始隐藏但不会自动隐藏） -->
+        <div id="face-detection-container" style="display:none; position: fixed; top: 20px; right: 20px; z-index: 1010; background: rgba(0,0,0,0.6); border-radius: 8px; overflow: hidden; box-shadow: 0 4px 15px rgba(0,0,0,0.3);">
+            <video id="face-video" width="320" height="240" autoplay muted style="transform: scaleX(-1);"></video>
+            <canvas id="face-canvas" width="320" height="240" style="position: absolute; top: 0; left: 0; transform: scaleX(-1);"></canvas>
+            <div id="face-status" style="position: absolute; bottom: 10px; left: 10px; color: white; font-size: 14px; background: rgba(0,0,0,0.5); padding: 5px 10px; border-radius: 4px;">等待检测...</div>
+        </div>
+        
+        <!-- 科技感媒体播放框 -->
+        <div id="tech-media-player" class="tech-media-player">
+            <div class="tech-media-player-inner">
+                <div class="tech-media-content">
+                    <!-- 媒体内容将在这里动态添加 -->
+                </div>
+                <div class="tech-player-border top-left"></div>
+                <div class="tech-player-border top-right"></div>
+                <div class="tech-player-border bottom-left"></div>
+                <div class="tech-player-border bottom-right"></div>
+                <button class="tech-player-close">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="5" y1="5" x2="19" y2="19"></line>
+                        <line x1="19" y1="5" x2="5" y2="19"></line>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
         <div id="canvas-status" class="canvas-status">按住「空格键」可调整数字人，按「Alt」键可调整背景</div>
         <div id="performance-stats">FPS: 0 | 帧处理时间: 0ms</div>
     </div>
@@ -1996,9 +2023,9 @@
                     <div class="form-group">
                         <label for="toleranceSlider">抗锯齿系数</label>
                         <div class="range-container">
-                            <input type="range" id="antialiasingSlider" min="0" max="255" value="125">
-                            <!--                            <span class="range-value" id="toleranceValue">50</span>-->
-                            <input type="number" class="range-value" id="antialiasingValue" min="0" max="255" value="125">
+                            <!-- 改为分数相当于0.00~1.00，步长0.01 -->
+                            <input type="range" id="antialiasingSlider" min="0" max="1" value="0" step="0.01">
+                            <input type="number" class="range-value" id="antialiasingValue" min="0" max="1" value="0" step="0.01">
                         </div>
                     </div>
                 </div>
@@ -2170,21 +2197,31 @@
                     </div>
                     <div class="form-group">
                         <div class="button-group">
-                            <button id="bgFitWidth" class="btn-secondary">
+                            <button id="bgFitWidth" class="btn-secondary" style="padding: 8px 12px">
                                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 6px; vertical-align: text-bottom;">
                                     <line x1="3" y1="12" x2="21" y2="12"></line>
                                     <polyline points="3 6 3 18"></polyline>
                                     <polyline points="21 6 21 18"></polyline>
                                 </svg>
-                                宽度铺满
+                                长边铺满
                             </button>
-                            <button id="bgFitHeight" class="btn-secondary">
+                            <button id="bgFitHeight" class="btn-secondary" style="padding: 8px 12px">
                                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 6px; vertical-align: text-bottom;">
                                     <line x1="12" y1="3" x2="12" y2="21"></line>
                                     <polyline points="6 3 18 3"></polyline>
                                     <polyline points="6 21 18 21"></polyline>
                                 </svg>
-                                高度铺满
+                                短边铺满
+                            </button>
+                            <button id="bgFitFill" class="btn-secondary" style="padding: 8px 12px">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 6px; vertical-align: text-bottom;">
+                                    <line x1="12" y1="3" x2="12" y2="21"></line>
+                                    <rect x="3" y="3" width="18" height="18" rx="1"></rect>
+                                    <line x1="12" y1="3" x2="12" y2="21"></line>
+                                    <path d="M7 8L12 3L17 8"></path>
+                                    <path d="M7 16L12 21L17 16"></path>
+                                </svg>
+                                拉伸填充
                             </button>
                         </div>
                     </div>
@@ -2514,24 +2551,6 @@
                 </div>
             </div>
         </div>
-    </div>
-</div>
-<!-- 科技感媒体播放框 -->
-<div id="tech-media-player" class="tech-media-player">
-    <div class="tech-media-player-inner">
-        <div class="tech-media-content">
-            <!-- 媒体内容将在这里动态添加 -->
-        </div>
-        <div class="tech-player-border top-left"></div>
-        <div class="tech-player-border top-right"></div>
-        <div class="tech-player-border bottom-left"></div>
-        <div class="tech-player-border bottom-right"></div>
-        <button class="tech-player-close">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="5" y1="5" x2="19" y2="19"></line>
-                <line x1="19" y1="5" x2="5" y2="19"></line>
-            </svg>
-        </button>
     </div>
 </div>
 

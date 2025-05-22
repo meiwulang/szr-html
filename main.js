@@ -5,6 +5,11 @@ import * as webrtc from './js/core/webrtc.js';
 import * as webgl from './js/core/webgl.js';
 import * as storage from './utils/storage.js';
 import * as request from './utils/http.js';
+import { detectDominantColor, rgbToHex, hexToRgb } from './utils/graphics.js';
+
+// 全局拖动状态变量
+window.isDragging = false;
+window.activeDragInstanceId = null;
 
 document.addEventListener('DOMContentLoaded', function() {
 
@@ -38,8 +43,10 @@ document.addEventListener('DOMContentLoaded', function() {
     // let dhCanvasComplete = true;
 
     // 视频尺寸和比例
-    let customWidth = 0;
-    let customHeight = 0;
+    let dhSize = {
+        width: 0,
+        height: 0
+    };
     let isRatioLocked = false;
     let videoRatioWidth = null;
     let videoRatioHeight = null;
@@ -48,7 +55,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let maxCanvasResolution = 16384; // 限制最大边长为16k大屏的像素
 
     // 视频处理参数
-    let dhOffsets = {
+    let dhOffset = {
         x: 0,
         y: 0
     };
@@ -57,7 +64,9 @@ document.addEventListener('DOMContentLoaded', function() {
     let tolerance = 50; // 容差，建议 0-50 之间，最佳效果在 40~50 之间
     let antiAliasingStrength = 0; // 抗锯齿强度，建议 0.1-1.0 之间，推荐关闭
     let useGreenScreen = false;
-    let useHSV = false;
+    let inputBgColorHex = false;
+    let dhPreviousSizeAndPosition = null;
+
     // let audioDelay = 0; // 音频延迟，不成熟，取消使用
 
     let initialWidth = 0;
@@ -68,6 +77,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let customRatioLocked = false;
     // 数字人画布比例
     let customAspectRatio = null;
+    let currentAspectRatio = null;
     
     // 数字人对话发送逻辑
     let messageText = null;
@@ -91,7 +101,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let sizeCheckTimeout = null;
 
     // 控制 ui 的变量
-    let modalOffsets = {
+    let settingsModalOffset = {
         x: 0,
         y: 0
     }; // 模态框的偏移坐标
@@ -121,9 +131,35 @@ document.addEventListener('DOMContentLoaded', function() {
     let currentScale = 1;
     let scaleFactor = 0.1;
     let bgScale = null;
-    let bgXOffset = null;
-    let bgYOffset = null;
-    
+    let bgOffset = {
+        x: null,
+        y: null
+    };
+    let bgWidth = null;
+    let bgHeight = null;
+    let bgFit = "cover";
+
+    // 人脸识别框相关变量
+    let faceDetectionContainer = null;
+    // element 元素打包
+    let dhOffsetElements = {
+        xOffsetSlider: els.xOffsetSlider,
+        xOffsetValue: els.xOffsetValue,
+        yOffsetSlider: els.yOffsetSlider,
+        yOffsetValue: els.yOffsetValue
+    };
+
+    let dhSizeElements = {
+        widthSlider: els.customWidthSlider,
+        widthValue: els.customWidthValue,
+        heightSlider: els.customHeightSlider,
+        heightValue: els.customHeightValue
+    };
+
+    let dhOffsetAndSizeElements = {
+        ...dhOffsetElements,
+        ...dhSizeElements
+    };
     //#endregion 变量定义结束
     
     //#region 数字人基础板块方法定义
@@ -189,12 +225,16 @@ document.addEventListener('DOMContentLoaded', function() {
                         videoRatioWidth = videoElement.videoWidth;
                         videoRatioHeight = videoElement.videoHeight;
 
+                        // 获取视频原始比例
+                        aspectRatio = videoRatioWidth / videoRatioHeight;
+                        customAspectRatio = aspectRatio;
+
                         console.log("视频原始尺寸:", videoRatioWidth, "x", videoRatioHeight);
                     }
 
                     // 根据锁定比例和宽度调整高度
                     if (isRatioLocked) {
-                        customHeight = (customWidth / videoRatioWidth) * videoRatioHeight;
+                        dhSize.height = (dhSize.width / videoRatioWidth) * videoRatioHeight;
                     }
 
                     // 获取容器尺寸
@@ -204,8 +244,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     const containerHeight = mediaDivRect.height;
 
                     // 计算合适的canvas尺寸，确保不超出容器
-                    let canvasWidth = customWidth && customWidth > 0 ? customWidth : videoElement.videoWidth;
-                    let canvasHeight = customHeight && customHeight > 0 ? customHeight : videoElement.videoHeight;
+                    let canvasWidth = dhSize.width && dhSize.width > 0 ? dhSize.width : videoElement.videoWidth;
+                    let canvasHeight = dhSize.height && dhSize.height > 0 ? dhSize.height : videoElement.videoHeight;
 
                     // 获取初始宽高和初始比例给全局变量
                     initialWidth = canvasWidth;
@@ -222,12 +262,12 @@ document.addEventListener('DOMContentLoaded', function() {
                         canvasHeight = Math.floor(canvasHeight * scaleFactor);
 
                         // 更新自定义尺寸，以便后续使用
-                        customWidth = canvasWidth;
-                        customHeight = canvasHeight;
+                        dhSize.width = canvasWidth;
+                        dhSize.height = canvasHeight;
 
                         // 更新滑块值
-                        customWidth = updateSliderAndInput(els.customWidthSlider, els.customWidthValue, canvasWidth);
-                        customHeight = updateSliderAndInput(els.customHeightSlider, els.customHeightValue, canvasHeight);
+                        dhSize.width = updateSliderAndInput(els.customWidthSlider, els.customWidthValue, canvasWidth);
+                        dhSize.height = updateSliderAndInput(els.customHeightSlider, els.customHeightValue, canvasHeight);
                     }
 
                     // 设置 canvas 尺寸
@@ -245,8 +285,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     canvas.style.top = centerY + 'px';
 
                     // 同步更新位置滑块
-                    dhOffsets.x = updateSliderAndInput(els.xOffsetSlider, els.xOffsetValue, centerX);
-                    dhOffsets.y = updateSliderAndInput(els.yOffsetSlider, els.yOffsetValue, centerY);
+                    dhOffset.x = updateSliderAndInput(els.xOffsetSlider, els.xOffsetValue, centerX);
+                    dhOffset.y = updateSliderAndInput(els.yOffsetSlider, els.yOffsetValue, centerY);
 
                     console.log('视频流已渲染，Canvas位置：', centerX, centerY);
 
@@ -466,13 +506,14 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         // 根据锁定比例调整尺寸
-        if (isRatioLocked) {
-            customHeight = (customWidth / videoRatioWidth) * videoRatioHeight;
+        if (isRatioLocked && customAspectRatio) {
+            // 使用自定义比例而不是原始视频比例
+            dhSize.height = Math.round(dhSize.width / customAspectRatio);
         }
 
         // 计算显示尺寸
-        const displayWidth = customWidth && customWidth > 0 ? customWidth : videoElement.videoWidth;
-        const displayHeight = customHeight && customHeight > 0 ? customHeight : videoElement.videoHeight;
+        const displayWidth = dhSize.width && dhSize.width > 0 ? dhSize.width : videoElement.videoWidth;
+        const displayHeight = dhSize.height && dhSize.height > 0 ? dhSize.height : videoElement.videoHeight;
 
         // 计算渲染尺寸（限制最大分辨率）
         let renderWidth = displayWidth;
@@ -485,48 +526,88 @@ document.addEventListener('DOMContentLoaded', function() {
             renderHeight = Math.floor(renderHeight * scaleFactor);
         }
 
-        // 更新canvas尺寸
+        // 获取canvas元素
         const canvas = els.canvas;
-        canvas.width = renderWidth;
-        canvas.height = renderHeight;
-        canvas.style.width = displayWidth + 'px';
-        canvas.style.height = displayHeight + 'px';
+        
+        // 检查尺寸是否需要更新
+        const sizeChanged = canvas.width !== renderWidth || 
+                           canvas.height !== renderHeight || 
+                           canvas.style.width !== displayWidth + 'px' || 
+                           canvas.style.height !== displayHeight + 'px';
+
+        // const offsetChanged = canvas.style.left !== dhOffset.x + 'px' || 
+        //                      canvas.style.top !== dhOffset.y + 'px';
+        
+        // 更新渲染尺寸和显示尺寸
+        if (sizeChanged) {
+            // 获取当前位置，用于保持中心点不变
+            const currentLeft = canvas.style.left ? parseInt(canvas.style.left) : 0;
+            const currentTop = canvas.style.top ? parseInt(canvas.style.top) : 0;
+            const currentWidth = canvas.style.width ? parseInt(canvas.style.width) : displayWidth;
+            const currentHeight = canvas.style.height ? parseInt(canvas.style.height) : displayHeight;
+            
+            // 计算中心点偏移
+            const widthDiff = displayWidth - currentWidth;
+            const heightDiff = displayHeight - currentHeight;
+            const newLeft = currentLeft - (widthDiff / 2);
+            const newTop = currentTop - (heightDiff / 2);
+            
+            // 直接设置渲染尺寸
+            canvas.width = renderWidth;
+            canvas.height = renderHeight;
+            
+            // 更新显示尺寸
+            canvas.style.width = displayWidth + 'px';
+            canvas.style.height = displayHeight + 'px';
+            
+            // 保持中心点不变
+            canvas.style.left = Math.round(newLeft) + 'px';
+            canvas.style.top = Math.round(newTop) + 'px';
+            
+            // 更新全局变量
+            // customWidth = displayWidth;
+            // customHeight = displayHeight;
+            // dhOffset.x = Math.round(newLeft);
+            // dhOffset.y = Math.round(newTop);
+            
+            // 更新UI控件
+            
+            dhSize.width = updateSliderAndInput(els.customWidthSlider, els.customWidthValue, dhSize.width);
+            dhSize.height = updateSliderAndInput(els.customHeightSlider, els.customHeightValue, dhSize.height);
+            dhOffset.x = updateSliderAndInput(els.xOffsetSlider, els.xOffsetValue, Math.round(newLeft));
+            dhOffset.y = updateSliderAndInput(els.yOffsetSlider, els.yOffsetValue, Math.round(newTop));
+            
+            console.log('Canvas尺寸已更新:', displayWidth, 'x', displayHeight, '位置:', dhOffset.x, ',', dhOffset.y);
+        }
+
+        // if (offsetChanged) {
+        //     canvas.style.left = dhOffset.x + 'px';
+        //     canvas.style.top = dhOffset.y + 'px';
+        //     console.log('位置已更新:', dhOffset.x, ',', dhOffset.y);
+        // }
+
+        // setupCanvasSize(renderWidth, renderHeight, true, true, maxCanvasResolution, 'center', null);
         
         // 首帧时检测背景颜色
         if (isFirstFrame) {
             // 创建临时Canvas来分析视频帧
             const tempCanvas = document.createElement('canvas');
-            tempCanvas.width = canvas.width;
-            tempCanvas.height = canvas.height;
+            tempCanvas.width = renderWidth;
+            tempCanvas.height = renderHeight;
             const tempCtx = tempCanvas.getContext('2d');
             
             // 在临时Canvas上绘制第一帧
-            tempCtx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
-            const imageData = tempCtx.getImageData(0, 0, canvas.width, canvas.height);
-            const data = imageData.data;
-
-            // 原有的颜色统计逻辑保持不变
-            const colorCount = {};
-            let maxCount = 0;
-            for (let i = 0; i < data.length; i += 4) {
-                const r = data[i];
-                const g = data[i + 1];
-                const b = data[i + 2];
-                const colorKey = `${r}-${g}-${b}`;
-                if (!colorCount[colorKey]) {
-                    colorCount[colorKey] = 0;
-                }
-                colorCount[colorKey]++;
-                if (colorCount[colorKey] > maxCount) {
-                    maxCount = colorCount[colorKey];
-                    bgColorRGB = { r, g, b };
-                }
-            }
+            tempCtx.drawImage(videoElement, 0, 0, renderWidth, renderHeight);
             
-            console.log('检测到背景色RGB:', bgColorRGB);
+            // 使用优化的背景颜色检测方法
+            bgColorRGB = detectDominantColor(tempCtx, renderWidth, renderHeight);
+            inputBgColorHex = rgbToHex(bgColorRGB.r, bgColorRGB.g, bgColorRGB.b);
             isFirstFrame = false;
+        } else {
+            // 每帧都更新背景颜色，确保实时反映用户的颜色选择
+            bgColorRGB = hexToRgb(inputBgColorHex);
         }
-
+        
         // 使用WebGL进行绿幕处理
         webgl.webglDrawFrame(videoElement, renderWidth, renderHeight, bgColorRGB, tolerance, antiAliasingStrength);
 
@@ -829,12 +910,16 @@ document.addEventListener('DOMContentLoaded', function() {
                     el.innerHTML = '';
                     el.classList.remove('active');
                     el.style.opacity = '';
+                    el.style.transform = '';
+                    el.style.transition = '';
                 }, fadeTime);
             } else {
                 el.style.opacity = '0';
                 el.innerHTML = '';
                 el.classList.remove('active');
                 el.style.opacity = '';
+                el.style.transform = '';
+                el.style.transition = '';
             }
         });
     }
@@ -854,22 +939,114 @@ document.addEventListener('DOMContentLoaded', function() {
             offsetX: 0,
             offsetY: 0
         };
+
+        // mediaElement.style.position = "absolute";
+        // mediaElement.style.zIndex = "1";
+        // mediaElement.style.pointerEvents = "auto";
         
         // 给容器添加拖动功能，只在Alt键按下时激活
-        addDraggingEventHandle(
-            mediaElement,             // 拖动元素
-            mediaElement,             // 拖动把手(用容器本身)
-            bgXOffset,                     // offsetX
-            bgYOffset,                     // offsetY
-            false,                 // 不检查边界
-            'draggable',        // 可拖动时添加的类
-            'dragging',         // 拖动时添加的类
-            () => isAltPressed,    // 只在Alt键按下时允许拖动
-            els.bgXOffsetSlider,   // X轴滑块
-            els.bgYOffsetSlider,   // Y轴滑块
-            els.bgXOffsetValue,    // X轴输入框
-            els.bgYOffsetValue     // Y轴输入框
-        );
+        // addDraggingEventHandle(
+        //     mediaElement,             // 拖动元素
+        //     mediaElement,             // 拖动把手(用容器本身)
+        //     bgOffset,                     // offsetX
+        //     false,                 // 不检查边界
+        //     'draggable',        // 可拖动时添加的类
+        //     'dragging',         // 拖动时添加的类
+        //     () => isAltPressed,    // 只在Alt键按下时允许拖动
+        //     null,
+        //     els.bgXOffsetSlider,   // X轴滑块
+        //     els.bgYOffsetSlider,   // Y轴滑块
+        //     els.bgXOffsetValue,    // X轴输入框
+        //     els.bgYOffsetValue,    // Y轴输入框
+        //     true
+        // );
+
+        document.addEventListener('mousedown', function(e) {
+            if (isAltPressed) {
+                // 记录初始鼠标位置和元素位置
+                const startX = e.clientX;
+                const startY = e.clientY;
+                const startMarginLeft = parseInt(mediaElement.style.marginLeft || '0');
+                const startMarginTop = parseInt(mediaElement.style.marginTop || '0');
+                
+                // 获取元素和窗口尺寸
+                const elementRect = mediaElement.getBoundingClientRect();
+                const elementWidth = elementRect.width;
+                const elementHeight = elementRect.height;
+                const windowWidth = window.innerWidth;
+                const windowHeight = window.innerHeight;
+                
+                // 定义吸附阈值（距离边缘多少像素时触发吸附）
+                const snapThreshold = 10;
+                
+                const handleMouseMove = function(e) {
+                    // 计算偏移量
+                    const deltaX = e.clientX - startX;
+                    const deltaY = e.clientY - startY;
+                    
+                    // 计算新位置
+                    let newMarginLeft = startMarginLeft + deltaX;
+                    let newMarginTop = startMarginTop + deltaY;
+                    
+                    // 计算元素四边的位置
+                    const leftEdge = newMarginLeft;
+                    const rightEdge = leftEdge + elementWidth;
+                    const topEdge = newMarginTop;
+                    const bottomEdge = topEdge + elementHeight;
+                    
+                    // 检查是否靠近窗口边缘并应用吸附效果
+                    
+                    // 左边缘吸附
+                    if (Math.abs(leftEdge) < snapThreshold) {
+                        newMarginLeft = 0;
+                    }
+                    
+                    // 右边缘吸附
+                    if (Math.abs(rightEdge - windowWidth) < snapThreshold) {
+                        newMarginLeft = windowWidth - elementWidth;
+                    }
+                    
+                    // 上边缘吸附
+                    if (Math.abs(topEdge) < snapThreshold) {
+                        newMarginTop = 0;
+                    }
+                    
+                    // 下边缘吸附
+                    if (Math.abs(bottomEdge - windowHeight) < snapThreshold) {
+                        newMarginTop = windowHeight - elementHeight;
+                    }
+                    
+                    // 水平居中吸附
+                    const horizontalCenter = windowWidth / 2 - elementWidth / 2;
+                    if (Math.abs(newMarginLeft - horizontalCenter) < snapThreshold) {
+                        newMarginLeft = horizontalCenter;
+                    }
+                    
+                    // 垂直居中吸附
+                    const verticalCenter = windowHeight / 2 - elementHeight / 2;
+                    if (Math.abs(newMarginTop - verticalCenter) < snapThreshold) {
+                        newMarginTop = verticalCenter;
+                    }
+                    
+                    // 应用新位置
+                    mediaElement.style.marginLeft = `${newMarginLeft}px`;
+                    mediaElement.style.marginTop = `${newMarginTop}px`;
+                    
+                    // 更新UI控件
+                    updateSliderAndInput(els.bgXOffsetSlider, els.bgXOffsetValue, newMarginLeft);
+                    updateSliderAndInput(els.bgYOffsetSlider, els.bgYOffsetValue, newMarginTop);
+                };
+                
+                const handleMouseUp = function() {
+                    document.removeEventListener('mousemove', handleMouseMove);
+                    document.removeEventListener('mouseup', handleMouseUp);
+                };
+                
+                document.addEventListener('mousemove', handleMouseMove);
+                document.addEventListener('mouseup', handleMouseUp);
+                e.preventDefault();
+            }
+        });
         
         // 添加滚轮事件用于缩放
         document.addEventListener('wheel', function(e) {
@@ -946,8 +1123,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 mediaElement.style.marginTop = `${offsetY}px`;
                 
                 // 更新UI控件
-                bgXOffset = updateSliderAndInput(els.bgXOffsetSlider, els.bgXOffsetValue, offsetX);
-                bgYOffset = updateSliderAndInput(els.bgYOffsetSlider, els.bgYOffsetValue, offsetY);
+                bgOffset.x = updateSliderAndInput(els.bgXOffsetSlider, els.bgXOffsetValue, offsetX);
+                bgOffset.y = updateSliderAndInput(els.bgYOffsetSlider, els.bgYOffsetValue, offsetY);
                 
                 e.preventDefault();
             }
@@ -956,41 +1133,34 @@ document.addEventListener('DOMContentLoaded', function() {
         // 初始化UI控件状态
         bgScale = updateSliderAndInput(els.bgScaleSlider, els.bgScaleValue, 100);
 
-        bgXOffset = updateSliderAndInput(els.bgXOffsetSlider, els.bgXOffsetValue, 0);
+        bgOffset.x = updateSliderAndInput(els.bgXOffsetSlider, els.bgXOffsetValue, 0);
 
-        bgYOffset = updateSliderAndInput(els.bgYOffsetSlider, els.bgYOffsetValue, 0);
+        bgOffset.y = updateSliderAndInput(els.bgYOffsetSlider, els.bgYOffsetValue, 0);
 
         // 添加"宽度铺满"按钮事件
         els.bgFitWidth.addEventListener('click', function() {
             // 先将背景缩放比例重置同时缩放mediaElement 
-            bgScale = updateSliderAndInput(els.bgScaleSlider, els.bgScaleValue, 100);
-            bgXOffset = updateSliderAndInput(els.bgXOffsetSlider, els.bgXOffsetValue, 0);
-            bgYOffset = updateSliderAndInput(els.bgYOffsetSlider, els.bgYOffsetValue, 0);
-            mediaElement.style.marginLeft = bgXOffset;
-            mediaElement.style.marginTop = bgYOffset;
-            mediaElement.style.transform = `scale(${bgScale / 100})`;
-            mediaElement.style.objectFit = 'cover';
-            // 遍历els.backgroundContainer 的子元素，找到 class="active" 的元素
-            // const activeElement = els.backgroundContainer.querySelector('.active');
-            // // 修改activeElement的子标签的object-fit为cover
-            // const childElements = activeElement.querySelectorAll('*');
-            // childElements.forEach(child => {
-            //     child.style.objectFit = 'cover';
-            // });
+            const fitType = 'cover';
+            bgFit = fitType;
+            bgFitHandle(mediaElement, fitType)
         });
         
         // 添加"高度铺满"按钮事件
         els.bgFitHeight.addEventListener('click', function() {
             // 先将背景缩放比例重置同时缩放mediaElement
-            bgScale = updateSliderAndInput(els.bgScaleSlider, els.bgScaleValue, 100);
-            bgXOffset = updateSliderAndInput(els.bgXOffsetSlider, els.bgXOffsetValue, 0);
-            bgYOffset = updateSliderAndInput(els.bgYOffsetSlider, els.bgYOffsetValue, 0);
-            mediaElement.style.marginLeft = bgXOffset;
-            mediaElement.style.marginTop = bgYOffset;
-            mediaElement.style.transform = `scale(${bgScale / 100})`;
-            mediaElement.style.objectFit = 'contain';
+            const fitType = 'contain';
+            bgFit = fitType;
+            bgFitHandle(mediaElement, fitType)
         });
         
+        // 添加"高度铺满"按钮事件
+        els.bgFitFill.addEventListener('click', function() {
+            // 先将背景缩放比例重置同时缩放mediaElement
+            const fitType = 'fill';
+            bgFit = fitType;
+            bgFitHandle(mediaElement, fitType)
+        });
+
         // 将背景缩放滑块与媒体元素关联
         els.bgScaleSlider.addEventListener('input', function() {
             bgScale = parseInt(this.value);
@@ -1005,7 +1175,7 @@ document.addEventListener('DOMContentLoaded', function() {
             mediaElement.style.marginLeft = `${this.value}px`;
             
             // 更新输入框
-            bgXOffset = updateSliderAndInput(els.bgXOffsetSlider, els.bgXOffsetValue, this.value);
+            bgOffset.x = updateSliderAndInput(els.bgXOffsetSlider, els.bgXOffsetValue, this.value);
         });
         
         // 将背景Y偏移滑块与媒体元素关联
@@ -1013,7 +1183,7 @@ document.addEventListener('DOMContentLoaded', function() {
             mediaElement.style.marginTop = `${this.value}px`;
             
             // 更新输入框
-            bgYOffset = updateSliderAndInput(els.bgYOffsetSlider, els.bgYOffsetValue, this.value);
+            bgOffset.y = updateSliderAndInput(els.bgYOffsetSlider, els.bgYOffsetValue, this.value);
         });
         
 
@@ -1064,14 +1234,19 @@ document.addEventListener('DOMContentLoaded', function() {
      * 添加拖动事件处理
      * @param {HTMLElement} element - 需要拖动的DOM元素主体
      * @param {HTMLElement} dragHandle - 触发拖动的把手元素(如果为null，则使用element本身)
-     * @param {Object|number} offsets.x - X偏移量变量
-     * @param {Object|number} offsets.y - Y偏移量变量
+     * @param {Object|number} offsets - 偏移量对象，包含x和y属性
      * @param {boolean} checkBoundary - 是否检查边界
      * @param {string} draggableClass - 可拖动时添加到把手的CSS类
      * @param {string} draggingClass - 拖动时添加到把手的CSS类
+     * @param {Function} isDraggableFn - 判断是否可拖动的函数
+     * @param {HTMLElement} changeOffsetElement.xOffsetSlider - X轴偏移滑块元素
+     * @param {HTMLElement} changeOffsetElement.yOffsetSlider - Y轴偏移滑块元素
+     * @param {HTMLElement} changeOffsetElement.xOffsetInput - X轴偏移输入框元素
+     * @param {HTMLElement} changeOffsetElement.yOffsetInput - Y轴偏移输入框元素
+     * @param {boolean} useMargin - 是否使用margin来定位元素，默认为false(使用left/top)
      * @returns {Function} 清理函数，用于移除事件监听器
      */
-    function addDraggingEventHandle(element, dragHandle, offsets, checkBoundary = true, draggableClass = 'draggable', draggingClass = 'dragging', isDraggableFn = () => true, xOffsetSliderEl = null, yOffsetSliderEl = null, xOffsetInputEl = null, yOffsetInputEl = null) {
+    function addDraggingEventHandle(element, dragHandle, offsets, checkBoundary = true, draggableClass = 'draggable', draggingClass = 'dragging', isDraggableFn = () => true, changeOffsetElement, useMargin = false) {
         // 检查输入参数
         if (!element) {
             console.error("拖动处理函数缺少必要参数");
@@ -1081,8 +1256,15 @@ document.addEventListener('DOMContentLoaded', function() {
         // 如果没有提供拖动把手，则使用元素本身
         dragHandle = dragHandle || element;
         
+        // 确保offsets是一个有效的对象
+        if (!offsets || typeof offsets !== 'object') {
+            offsets = { x: 0, y: 0 };
+        }
+        
+        // 为每个拖动实例分配唯一ID
+        const dragInstanceId = Date.now() + Math.random().toString(36).substr(2, 5);
+        
         // 拖动状态标记
-        let isDragging = false;
         let dragRequestId = null;
         
         // 初始应用样式
@@ -1092,27 +1274,37 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // 重置拖动状态的辅助函数
         const resetDraggingState = function() {
-            isDragging = false;
+            // 只有当当前拖动实例是活动的才重置
+            if (window.activeDragInstanceId === dragInstanceId) {
+                window.isDragging = false;
+                window.activeDragInstanceId = null;
             
-            // 恢复把手样式
-            if (draggingClass) {
-                dragHandle.classList.remove(draggingClass);
-            }
-            
-            if (draggableClass) {
-                dragHandle.classList.add(draggableClass);
-            }
-            
-            if (dragRequestId) {
-                cancelAnimationFrame(dragRequestId);
-                dragRequestId = null;
+                // 恢复把手样式
+                if (draggingClass) {
+                    dragHandle.classList.remove(draggingClass);
+                }
+                
+                if (draggableClass) {
+                    dragHandle.classList.add(draggableClass);
+                }
+                
+                if (dragRequestId) {
+                    cancelAnimationFrame(dragRequestId);
+                    dragRequestId = null;
+                }
             }
         };
         
         // 鼠标按下事件处理
         const handleMouseDown = function(e) {
+            // 调试信息
+            console.log("鼠标按下，isDraggableFn返回:", isDraggableFn ? isDraggableFn() : "未定义");
+            
             if (typeof isDraggableFn === 'function' && !isDraggableFn()) return;
-            isDragging = true;
+            
+            // 设置全局拖动状态和当前活动拖动实例
+            window.isDragging = true;
+            window.activeDragInstanceId = dragInstanceId;
             
             // 添加拖动状态类到把手
             if (draggingClass) {
@@ -1122,8 +1314,22 @@ document.addEventListener('DOMContentLoaded', function() {
             
             // 计算鼠标点击位置与拖动把手左上角的偏移
             const rect = dragHandle.getBoundingClientRect();
-            offsets.x = e.clientX - rect.left;
-            offsets.y = e.clientY - rect.top;
+            
+            // 获取当前位置，考虑是使用margin还是left/top
+            if (useMargin) {
+                // 对于使用margin的元素，需要从计算样式中获取当前margin值
+                const computedStyle = window.getComputedStyle(element);
+                const currentMarginLeft = parseInt(computedStyle.marginLeft) || 0;
+                const currentMarginTop = parseInt(computedStyle.marginTop) || 0;
+                
+                // 计算点击位置相对于元素左上角加上当前margin的偏移
+                offsets.x = e.clientX - rect.left + currentMarginLeft;
+                offsets.y = e.clientY - rect.top + currentMarginTop;
+            } else {
+                // 对于使用left/top的元素，直接计算点击位置相对于元素左上角的偏移
+                offsets.x = e.clientX - rect.left;
+                offsets.y = e.clientY - rect.top;
+            }
             
             // 防止拖动时选择其他元素
             e.preventDefault();
@@ -1131,7 +1337,8 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // 鼠标移动事件处理
         const handleMouseMove = function(e) {
-            if (isDragging) {
+            // 只有当前拖动实例是活动的才处理移动
+            if (window.isDragging && window.activeDragInstanceId === dragInstanceId) {
                 if (!dragRequestId) {
                     dragRequestId = requestAnimationFrame(() => {
                         // 获取窗口尺寸
@@ -1164,15 +1371,24 @@ document.addEventListener('DOMContentLoaded', function() {
                             top = Math.min(top, windowHeight - elementHeight);
                         }
                         
-                        // 设置元素主体位置
-                        element.style.left = left + "px";
-                        element.style.top = top + "px";
+                        // 根据useMargin参数决定使用哪种方式设置位置
+                        if (useMargin) {
+                            // 使用margin来定位
+                            element.style.marginLeft = `${left}px`;
+                            element.style.marginTop = `${top}px`;
+                        } else {
+                            // 使用left/top来定位
+                            element.style.left = `${left}px`;
+                            element.style.top = `${top}px`;
+                        }
+                        
                         e.stopPropagation(); // 阻止事件冒泡
 
                         // 更新滑块元素值和输入框值
-                        updateSliderAndInput(xOffsetSliderEl, xOffsetInputEl, left);
-                        updateSliderAndInput(yOffsetSliderEl, yOffsetInputEl, top);
-                        
+                        if (changeOffsetElement) {
+                            updateSliderAndInput(changeOffsetElement.xOffsetSlider, changeOffsetElement.xOffsetInput, left);
+                            updateSliderAndInput(changeOffsetElement.yOffsetSlider, changeOffsetElement.yOffsetInput, top);
+                        }
                         dragRequestId = null;
                     });
                 }
@@ -1181,7 +1397,7 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // 鼠标释放事件处理
         const handleMouseUp = function() {
-            if (isDragging) {
+            if (window.isDragging && window.activeDragInstanceId === dragInstanceId) {
                 resetDraggingState();
             }
         };
@@ -1190,7 +1406,9 @@ document.addEventListener('DOMContentLoaded', function() {
         const handleTouchStart = function(e) {
             if (typeof isDraggableFn === 'function' && !isDraggableFn()) return; // 阻止拖动
             if (e.touches.length === 1) {
-                isDragging = true;
+                // 设置全局拖动状态和当前活动拖动实例
+                window.isDragging = true;
+                window.activeDragInstanceId = dragInstanceId;
                 
                 // 添加拖动状态类到把手
                 if (draggingClass) {
@@ -1201,8 +1419,22 @@ document.addEventListener('DOMContentLoaded', function() {
                 // 计算触摸点与拖动把手左上角的偏移
                 const touch = e.touches[0];
                 const rect = dragHandle.getBoundingClientRect();
-                offsets.x = touch.clientX - rect.left;
-                offsets.y = touch.clientY - rect.top;
+                
+                // 根据useMargin参数获取当前位置
+                if (useMargin) {
+                    // 对于使用margin的元素，需要从计算样式中获取当前margin值
+                    const computedStyle = window.getComputedStyle(element);
+                    const currentMarginLeft = parseInt(computedStyle.marginLeft) || 0;
+                    const currentMarginTop = parseInt(computedStyle.marginTop) || 0;
+                    
+                    // 计算点击位置相对于元素左上角加上当前margin的偏移
+                    offsets.x = touch.clientX - rect.left + currentMarginLeft;
+                    offsets.y = touch.clientY - rect.top + currentMarginTop;
+                } else {
+                    // 对于使用left/top的元素，直接计算点击位置相对于元素左上角的偏移
+                    offsets.x = touch.clientX - rect.left;
+                    offsets.y = touch.clientY - rect.top;
+                }
                 
                 // 防止触摸时的页面滚动
                 e.preventDefault();
@@ -1210,7 +1442,8 @@ document.addEventListener('DOMContentLoaded', function() {
         };
         
         const handleTouchMove = function(e) {
-            if (isDragging && e.touches.length === 1) {
+            // 只有当前拖动实例是活动的才处理移动
+            if (window.isDragging && window.activeDragInstanceId === dragInstanceId && e.touches.length === 1) {
                 const touch = e.touches[0];
                 
                 if (!dragRequestId) {
@@ -1245,13 +1478,22 @@ document.addEventListener('DOMContentLoaded', function() {
                             top = Math.min(top, windowHeight - elementHeight);
                         }
                         
-                        // 设置元素主体位置
-                        element.style.left = left + "px";
-                        element.style.top = top + "px";
+                        // 根据useMargin参数决定使用哪种方式设置位置
+                        if (useMargin) {
+                            // 使用margin来定位
+                            element.style.marginLeft = `${left}px`;
+                            element.style.marginTop = `${top}px`;
+                        } else {
+                            // 使用left/top来定位
+                            element.style.left = `${left}px`;
+                            element.style.top = `${top}px`;
+                        }
                         
                         // 更新滑块元素值和输入框值
-                        updateSliderAndInput(xOffsetSliderEl, xOffsetInputEl, left);
-                        updateSliderAndInput(yOffsetSliderEl, yOffsetInputEl, top);
+                        if (changeOffsetElement) {
+                            updateSliderAndInput(changeOffsetElement.xOffsetSlider, changeOffsetElement.xOffsetInput, left);
+                            updateSliderAndInput(changeOffsetElement.yOffsetSlider, changeOffsetElement.yOffsetInput, top);
+                        }
                         
                         dragRequestId = null;
                     });
@@ -1298,7 +1540,10 @@ document.addEventListener('DOMContentLoaded', function() {
         // 缩放比例/速度
         const scaleFactor = scaleFactorSpeed;
 
-        console.log('isDraggable', isDraggable);
+        // 如果正在拖动中，不执行缩放操作，防止位置计算错误
+        if (window.isDragging) {
+            return false;
+        }
 
         if (isDraggable) {
             // 获取当前画布位置和尺寸
@@ -1331,7 +1576,6 @@ document.addEventListener('DOMContentLoaded', function() {
                 newWidth,            // 新宽度
                 newHeight,           // 新高度
                 true,                // 强制更新
-                false,               // 不使用视频比例计算
                 true,                // 限制最大尺寸
                 maxCanvasResolution, // 最大高度限制
                 'center',            // 锚点: 中心点
@@ -1340,13 +1584,27 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    function bgFitHandle(mediaElement, fitType = 'cover') {
+        // 先将背景缩放比例重置同时缩放mediaElement 
+        bgScale = updateSliderAndInput(els.bgScaleSlider, els.bgScaleValue, 100);
+        bgOffset.x = updateSliderAndInput(els.bgXOffsetSlider, els.bgXOffsetValue, 0);
+        bgOffset.y = updateSliderAndInput(els.bgYOffsetSlider, els.bgYOffsetValue, 0);
+        mediaElement.style.marginLeft = bgOffset.x;
+        mediaElement.style.marginTop = bgOffset.y;
+        mediaElement.style.transform = `scale(${bgScale / 100})`;
+        mediaElement.style.objectFit = fitType;
+    }
+
     // 滑块及其输入数据更新逻辑通用处理
     function updateSliderAndInput(slider, input, value) {
-        if (slider) {
-            slider.value = value;
-        }
-        if (input) {
-            input.value = value;
+
+        if (value !== null) {
+            if (slider) {
+                slider.value = value;
+            }
+            if (input) {
+                input.value = value;
+            }
         }
 
         return value;
@@ -1371,7 +1629,6 @@ document.addEventListener('DOMContentLoaded', function() {
         messageInterrupt = els.interruptToggle.checked;
         messageType = els.messageTypeSelect.value;
     }
-
 
 
     // 数字人基础板块控件事件绑定方法
@@ -1504,9 +1761,9 @@ document.addEventListener('DOMContentLoaded', function() {
         });
         
         // 设置模态框的头的拖动封装逻辑
-        addDraggingEventHandle(els.settingsModal, els.dragHandle, modalOffsets, true, 'draggable', 'dragging');
+        addDraggingEventHandle(els.settingsModal, els.dragHandle, settingsModalOffset, true, 'draggable', 'dragging');
 
-        addDraggingEventHandle(els.canvas, els.canvas, dhOffsets, false, 'draggable', 'dragging', () => isSpacePressed, els.xOffsetSlider, els.yOffsetSlider, els.xOffsetValue, els.yOffsetValue);
+        addDraggingEventHandle(els.canvas, els.canvas, dhOffset, false, 'draggable', 'dragging', () => isSpacePressed, dhOffsetElements);
         
         // 添加滚轮事件监听，并拿到清除方法
         const clearWheelEvent = document.addEventListener('wheel', (e) => eventDHWheelHandle(e, els.canvas, 0.1, isSpacePressed));
@@ -1544,21 +1801,168 @@ document.addEventListener('DOMContentLoaded', function() {
         //     }
         // });
 
+        els.xOffsetSlider.addEventListener('input', function() {
+            els.canvas.style.left = this.value + 'px';
+            dhOffset.x = updateSliderAndInput(this, els.xOffsetValue, this.value);
+
+        });
+        els.xOffsetValue.addEventListener('input', function() {
+            els.canvas.style.left = this.value + 'px';
+            dhOffset.x = updateSliderAndInput(els.xOffsetSlider, this, this.value);
+        });
+
+
+        els.yOffsetSlider.addEventListener('input', function() {
+            els.canvas.style.top = this.value + 'px';
+            dhOffset.y = updateSliderAndInput(this, els.yOffsetValue, this.value);
+        });
+        els.yOffsetValue.addEventListener('input', function() {
+            els.canvas.style.top = this.value + 'px';
+            dhOffset.y = updateSliderAndInput(els.yOffsetSlider, this, this.value);
+        });
+
+
         els.positionLeftBottom.addEventListener('click', function() {
             // 显式传入动画速度0.1，这样会执行动画过渡
             // setupCanvasSize(400, 720, true, true, true, 1000, 'center', 0.1);
-            positionAndResizeDigitalHuman('left-bottom', 500, 900, 0, 0, 0.1);
+            // positionAndResizeDigitalHuman('left-top', 500, 900, 0, 0, 0.1);
+            // 通过 positionAndResizeElement 返回值获取动画前的位置
+            dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'left-bottom', dhOffset, dhSize, dhOffsetAndSizeElements, 0, 0, 0.1, null, 1, 1);
+            console.log("动画前的位置：", dhPreviousSizeAndPosition);
+            // 获取动画后的位置
         });
         els.positionCenterMiddle.addEventListener('click', function() {
-            positionDigitalHuman('center', 0, 0, 0.1);
+            // positionElement(els.canvas, dhOffset, dhOffsetElements, 'center', 0, 0, 0.1);
+            const targetOffset = {
+                x: dhPreviousSizeAndPosition.previousLeft,
+                y: dhPreviousSizeAndPosition.previousTop,
+            };
+            const targetSize = {
+                width: dhPreviousSizeAndPosition.previousWidth,
+                height: dhPreviousSizeAndPosition.previousHeight,
+            };
+            dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, null, dhOffset, dhSize, dhOffsetAndSizeElements, 0, 0, 0.1, null, targetSize.width, targetSize.height, targetOffset.x, targetOffset.y);
         });
         els.positionCenterBottom.addEventListener('click', function() {
-            positionDigitalHuman('bottom', 0, 0, 0.1);
+            positionElement(els.canvas, dhOffset, dhOffsetElements, 'center-bottom', 0, 0, 0.1);
         });
         els.positionRightBottom.addEventListener('click', function() {
-            positionDigitalHuman('right-bottom', 0, 0, 0.1);
+            positionElement(els.canvas, dhOffset, dhOffsetElements, 'right-bottom', 0, 0, 0.1);
         });
 
+
+        els.bgColorPicker.addEventListener('input', function() {
+            inputBgColorHex = this.value;
+            bgColorRGB = hexToRgb(inputBgColorHex);
+            els.bgColorValue.value = this.value;
+        });
+        els.bgColorValue.addEventListener('input', function() {
+            inputBgColorHex = this.value;
+            bgColorRGB = hexToRgb(inputBgColorHex);
+            els.bgColorPicker.value = this.value;
+        });
+
+
+        els.toleranceSlider.addEventListener('input', function() {
+            tolerance = updateSliderAndInput(this, els.toleranceValue, this.value);
+        });
+        els.toleranceValue.addEventListener('input', function() {
+            tolerance = updateSliderAndInput(els.toleranceSlider, this, this.value);
+        });
+
+
+        els.antialiasingSlider.addEventListener('input', function() {
+            antiAliasingStrength = updateSliderAndInput(this, els.antialiasingValue, this.value);
+        });
+        els.antialiasingValue.addEventListener('input', function() {
+            antiAliasingStrength = updateSliderAndInput(els.antialiasingSlider, this, this.value);
+        });
+
+
+        els.originRatioLockCheckbox.addEventListener('change', function() {
+            isRatioLocked = this.checked;
+            if (isRatioLocked) {
+                // 取消ratioLockCheckbox的开关
+                els.ratioLockCheckbox.checked = false;
+                customAspectRatio = aspectRatio;
+                const oldHeight = dhSize.height;
+                dhSize.height = Math.round(dhSize.width / customAspectRatio);
+                
+                // 更新UI控件
+                updateSliderAndInput(els.customHeightSlider, els.customHeightValue, dhSize.height);
+                
+                // 使用setupCanvasSize更新尺寸，保持中心点不变，添加轻微动画效果
+                if (oldHeight !== dhSize.height) {
+                    setupCanvasSize(
+                        dhSize.width,  // 确保是数字
+                        dhSize.height, // 确保是数字
+                        true,                   // 强制更新
+                        true,                   // 限制最大尺寸
+                        maxCanvasResolution,    // 最大高度限制
+                        'center',               // 锚点: 中心点
+                        null                    // 轻微动画效果
+                    );
+                }
+            }
+        });
+
+        els.ratioLockCheckbox.addEventListener('change', function() {
+            isRatioLocked = this.checked;
+            if (isRatioLocked) {
+                els.originRatioLockCheckbox.checked = false;
+                console.log("锁定比例");
+                console.log("customWidth", dhSize.width);
+                console.log("customHeight", dhSize.height);
+                customAspectRatio = dhSize.width / dhSize.height;
+                
+                // 立即应用当前比例
+                updateSliderAndInput(els.customHeightSlider, els.customHeightValue, dhSize.height);
+            }
+        });
+         
+        els.customWidthSlider.addEventListener('input', function() {
+            // const oldWidth = customWidth;
+            dhSize.width = updateSliderAndInput(this, els.customWidthValue, this.value);
+            if (isRatioLocked) {
+                dhSize.height = Math.round(dhSize.width / customAspectRatio);
+                updateSliderAndInput(els.customHeightSlider, els.customHeightValue, dhSize.height);
+            }
+            // 使用setupCanvasSize更新尺寸，保持中心点不变，添加轻微动画效果
+            setupCanvasSize(dhSize.width, dhSize.height, true, true, maxCanvasResolution, 'center', null);
+        });
+
+        els.customWidthValue.addEventListener('input', function() {
+            // const oldWidth = customWidth;
+            dhSize.width = updateSliderAndInput(els.customWidthSlider, this, this.value);
+            if (isRatioLocked) {
+                dhSize.height = Math.round(dhSize.width / customAspectRatio);
+                updateSliderAndInput(els.customHeightSlider, els.customHeightValue, dhSize.height);
+            }
+            // 使用setupCanvasSize更新尺寸，保持中心点不变，添加轻微动画效果
+            setupCanvasSize(dhSize.width, dhSize.height, true, true, maxCanvasResolution, 'center', null);
+        });
+
+        els.customHeightSlider.addEventListener('input', function() {
+            // const oldHeight = customHeight;
+            dhSize.height = updateSliderAndInput(this, els.customHeightValue, this.value);
+            if (isRatioLocked) {
+                dhSize.width = Math.round(dhSize.height * customAspectRatio);
+                updateSliderAndInput(els.customWidthSlider, els.customWidthValue, dhSize.width);
+            }
+            // 使用setupCanvasSize更新尺寸，保持中心点不变，添加轻微动画效果
+            setupCanvasSize(dhSize.width, dhSize.height, true, true, maxCanvasResolution, 'center', null);
+        });
+
+        els.customHeightValue.addEventListener('input', function() {
+            // const oldHeight = customHeight;
+            dhSize.height = updateSliderAndInput(els.customHeightSlider, this, this.value);
+            if (isRatioLocked) {
+                dhSize.width = Math.round(dhSize.height * customAspectRatio);
+                updateSliderAndInput(els.customWidthSlider, els.customWidthValue, dhSize.width);
+            }
+            // 使用setupCanvasSize更新尺寸，保持中心点不变，添加轻微动画效果
+            setupCanvasSize(dhSize.width, dhSize.height, true, true, maxCanvasResolution, 'center', null);
+        });
 
         // 初始化背景上传按钮
         els.backgroundUpload.addEventListener('change', handleBackgroundUpload);
@@ -1568,10 +1972,10 @@ document.addEventListener('DOMContentLoaded', function() {
             item.addEventListener('click', function() {
                 const type = this.dataset.type;
                 const src = this.dataset.src;
-                const position = this.dataset.position;
+                const position = bgFit ? bgFit : this.dataset.position;
                 console.log("预设背景项目点击事件触发", type, src, position);
                 if (type && src) {
-                    // 确保明确地传递position参数
+                    // 确保明确地传递 position 参数
                     if (position) {
                         setBackgroundMedia(type, src, true, true, true, position, true, 500);
                     } else {
@@ -1645,14 +2049,18 @@ document.addEventListener('DOMContentLoaded', function() {
         } else {
             els.performanceStats.classList.remove('visible');
         }
+
+        // 初始化背景图为第一个预设背景
+        if (els.bgPresetItems.length > 0) {
+            els.bgPresetItems[0].click();
+        }
     }
 
     /**
      * 设置Canvas尺寸 - 通用方法，支持平滑动画
-     * @param {number} [width] - 要设置的宽度，如不指定则使用默认值或视频比例计算
-     * @param {number} [height] - 要设置的高度，如不指定则使用默认值或视频比例计算
+     * @param {number} width - 要设置的宽度
+     * @param {number} height - 要设置的高度
      * @param {boolean} [forceUpdate=false] - 是否强制更新尺寸，忽略未设置检查
-     * @param {boolean} [useVideoRatio=true] - 是否使用视频比例计算尺寸
      * @param {boolean} [limitMaxSize=false] - 是否限制最大尺寸
      * @param {number} [maxHeight=maxCanvasResolution] - 最大高度限制
      * @param {string} [anchorPoint='center'] - 尺寸变化时的锚点：'center'(中心点), 'top-left'(左上), 'top-right'(右上), 'bottom-left'(左下), 'bottom-right'(右下)
@@ -1660,78 +2068,52 @@ document.addEventListener('DOMContentLoaded', function() {
      * @param {Function} [callback=null] - 动画完成后的回调函数
      * @returns {Object} 设置后的尺寸信息
      */
-    function setupCanvasSize(width, height, forceUpdate = false, useVideoRatio = true, limitMaxSize = false, maxHeight = maxCanvasResolution, anchorPoint = 'center', animationSpeed = null, callback = null) {
+    function setupCanvasSize(width, height, forceUpdate = false, limitMaxSize = false, maxHeight = maxCanvasResolution, anchorPoint = 'center', animationSpeed = null, callback = null) {
+        // 参数校验，如果宽高为0，则不更新尺寸
+        if (width <= 0 || height <= 0) {
+            console.error("setupCanvasSize: 无效的宽度或高度参数");
+            return null;
+        }
+        
+        // 如果宽高不为数值，则转换为数值
+        width = parseInt(width);
+        height = parseInt(height);
+
         // 从els对象获取DOM元素
         const canvas = els.canvas;
         
-        // 默认宽高值
-        const defaultWidth = 500;
-        const defaultHeight = 900;
+        // 检查输入参数
+        if (typeof width !== 'number' || width <= 0 || typeof height !== 'number' || height <= 0) {
+            console.error("setupCanvasSize: 无效的宽度或高度参数");
+            return null;
+        }
         
         // 判断是否需要更新尺寸
         const needsUpdate = forceUpdate || 
                             !canvas.style.width || 
                             !canvas.style.height || 
-                            (width !== undefined && height !== undefined);
+                            parseInt(canvas.style.width) !== width || 
+                            parseInt(canvas.style.height) !== height;
         
         if (needsUpdate) {
             // 获取当前尺寸和位置，用于计算锚点偏移
-            const currentWidth = canvas.style.width ? parseInt(canvas.style.width) : 0;
-            const currentHeight = canvas.style.height ? parseInt(canvas.style.height) : 0;
+            const currentWidth = canvas.style.width ? parseInt(canvas.style.width) : width;
+            const currentHeight = canvas.style.height ? parseInt(canvas.style.height) : height;
             const currentLeft = canvas.style.left ? parseInt(canvas.style.left) : 0;
             const currentTop = canvas.style.top ? parseInt(canvas.style.top) : 0;
             
-            let finalWidth, finalHeight;
+            // 使用传入的尺寸
+            let finalWidth = width;
+            let finalHeight = height;
             
-            // 1. 根据传入参数确定初始尺寸
-            if (typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0) {
-                // 直接使用传入的尺寸
-                finalWidth = width;
-                finalHeight = height;
-                console.log("使用指定尺寸:", finalWidth, "x", finalHeight);
-            } 
-            // 2. 使用当前尺寸（如果已存在且未指定新尺寸）
-            else if (canvas.style.width && canvas.style.height && !forceUpdate) {
-                finalWidth = parseInt(canvas.style.width);
-                finalHeight = parseInt(canvas.style.height);
-                console.log("保持当前尺寸:", finalWidth, "x", finalHeight);
-            }
-            // 3. 否则考虑使用视频比例
-            else if (useVideoRatio && typeof videoRatioWidth === 'number' && typeof videoRatioHeight === 'number' &&
-                videoRatioWidth > 0 && videoRatioHeight > 0) {
-                
-                // 使用视频比例
-                finalWidth = videoRatioWidth;
-                finalHeight = videoRatioHeight;
-                console.log("使用视频原始比例:", finalWidth, "x", finalHeight);
-                
-                // 限制最大尺寸
-                if (limitMaxSize && finalHeight > maxHeight) {
-                    const scale = maxHeight / finalHeight;
-                    finalHeight = maxHeight;
-                    finalWidth = Math.round(finalWidth * scale);
-                    console.log("高度超限，等比例缩放到:", finalWidth, "x", finalHeight);
-                }
-            } 
-            // 4. 最后使用默认尺寸
-            else {
-                finalWidth = defaultWidth;
-                finalHeight = defaultHeight;
-                console.log("使用默认尺寸:", finalWidth, "x", finalHeight);
-            }
-            
-            // 应用比例锁定（如果启用）
-            if (isRatioLocked && videoRatioWidth && videoRatioHeight) {
-                // 根据宽度计算正确的高度比例
-                finalHeight = (finalWidth / videoRatioWidth) * videoRatioHeight;
-                console.log("应用比例锁定，调整高度为:", finalHeight);
-            }
-            
-            // 检查自定义比例锁定
-            if (customRatioLocked && customAspectRatio) {
-                // 根据宽度计算正确的高度比例
-                finalHeight = finalWidth / customAspectRatio;
-                console.log("应用自定义比例锁定，调整高度为:", finalHeight);
+            // 限制最大尺寸（如果需要）
+            if (limitMaxSize && (finalWidth > maxCanvasResolution || finalHeight > maxCanvasResolution)) {
+                const scaleFactor = maxCanvasResolution / Math.max(finalWidth, finalHeight);
+                const originalWidth = finalWidth;
+                const originalHeight = finalHeight;
+                finalWidth = Math.floor(finalWidth * scaleFactor);
+                finalHeight = Math.floor(finalHeight * scaleFactor);
+                console.log(`尺寸超限，等比例缩放: ${originalWidth}x${originalHeight} -> ${finalWidth}x${finalHeight}`);
             }
             
             // 计算尺寸变化量
@@ -1784,11 +2166,14 @@ document.addEventListener('DOMContentLoaded', function() {
                 console.log(`最终渲染分辨率已限制: ${finalRenderWidth}x${finalRenderHeight}，显示尺寸: ${finalWidth}x${finalHeight}`);
             }
             
-            // 判断是否使用动画 - 与positionDigitalHuman保持一致
+            // 判断是否使用动画
             // 当变化非常小或明确指定不使用动画时，直接应用变化
             if ((Math.abs(widthDiff) < 2 && Math.abs(heightDiff) < 2) || animationSpeed === 0 || animationSpeed === null) {
                 // 直接应用最终尺寸和位置
                 applyCanvasSize(finalWidth, finalHeight, targetLeft, targetTop);
+                
+                // 设置渲染尺寸
+                finalizeCanvasSize(finalRenderWidth, finalRenderHeight);
                 
                 // 触发回调
                 if (typeof callback === 'function') {
@@ -1915,7 +2300,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     applyCanvasSize(finalWidth, finalHeight, targetLeft, targetTop);
 
                     // 新增：动画完成后最终设置渲染尺寸
-                    finalizeCanvasSize(finalWidth, finalHeight, finalRenderWidth, finalRenderHeight);
+                    finalizeCanvasSize(finalRenderWidth, finalRenderHeight);
                     
                     // 触发回调
                     if (typeof callback === 'function') {
@@ -1934,41 +2319,6 @@ document.addEventListener('DOMContentLoaded', function() {
                 
                 // 继续下一帧动画
                 window._sizeAnimationId = requestAnimationFrame(animateSize);
-            }
-            
-            // 助手函数：应用Canvas尺寸和位置并更新UI
-            function applyCanvasSize(width, height, left, top) {
-                // 设置显示尺寸
-                canvas.style.width = width + 'px';
-                canvas.style.height = height + 'px';
-                // 设置位置
-                canvas.style.left = left + 'px';
-                canvas.style.top = top + 'px';
-                
-                // 设置实际渲染尺寸
-                // canvas.width = renderWidth;
-                // canvas.height = renderHeight;
-
-                // 更新全局变量
-                customWidth = width;
-                customHeight = height;
-                dhOffsets.x = left;
-                dhOffsets.y = top;
-                
-                // 更新UI控件
-                customWidth = updateSliderAndInput(els.customWidthSlider, els.customWidthValue, width);
-                customHeight = updateSliderAndInput(els.customHeightSlider, els.customHeightValue, height);
-                dhOffsets.x = updateSliderAndInput(els.xOffsetSlider, els.xOffsetValue, left);
-                dhOffsets.y = updateSliderAndInput(els.yOffsetSlider, els.yOffsetValue, top);
-            }
-
-            // 只在动画完成时一次性设置渲染尺寸
-            function finalizeCanvasSize(renderWidth, renderHeight) {
-                // 只在真正需要改变渲染尺寸时执行
-                if (canvas.width !== renderWidth || canvas.height !== renderHeight) {
-                    canvas.width = renderWidth;
-                    canvas.height = renderHeight;
-                }
             }
             
             // 启动动画
@@ -1998,31 +2348,68 @@ document.addEventListener('DOMContentLoaded', function() {
                 animated: false
             };
         }
+        
+        // 助手函数：应用Canvas尺寸和位置并更新UI
+        function applyCanvasSize(width, height, left, top) {
+            // 设置显示尺寸
+            canvas.style.width = width + 'px';
+            canvas.style.height = height + 'px';
+            // 设置位置
+            canvas.style.left = left + 'px';
+            canvas.style.top = top + 'px';
+            
+            // 更新全局变量
+            // customWidth = width;
+            // customHeight = height;
+            // dhOffset.x = left;
+            // dhOffset.y = top;
+            
+            // 更新UI控件
+            dhSize.width = updateSliderAndInput(els.customWidthSlider, els.customWidthValue, width);
+            dhSize.height = updateSliderAndInput(els.customHeightSlider, els.customHeightValue, height);
+            dhOffset.x = updateSliderAndInput(els.xOffsetSlider, els.xOffsetValue, left);
+            dhOffset.y = updateSliderAndInput(els.yOffsetSlider, els.yOffsetValue, top);
+        }
+
+        // 只在动画完成时一次性设置渲染尺寸
+        function finalizeCanvasSize(renderWidth, renderHeight) {
+            // 只在真正需要改变渲染尺寸时执行
+            if (canvas.width !== renderWidth || canvas.height !== renderHeight) {
+                canvas.width = renderWidth;
+                canvas.height = renderHeight;
+            }
+        }
     }
 
     /**
      * 定位数字人Canvas，支持平滑动画
      * @param {string} positionMode - 定位模式: 'left-bottom'(左下), 'right-bottom'(右下), 'center'(居中), 'bottom'(底部居中)
+     * @param {number} offsets.x - X轴偏移量
+     * @param {number} offsets.y - Y轴偏移量
+     * @param {string} changeOffsetElements.xOffsetSlider - X轴偏移滑块
+     * @param {string} changeOffsetElements.yOffsetSlider - Y轴偏移滑块
+     * @param {string} changeOffsetElements.xOffsetValue - X轴偏移值
+     * @param {string} changeOffsetElements.yOffsetValue - Y轴偏移值
      * @param {number} [marginX=0] - X轴边距(像素)
      * @param {number} [marginY=0] - Y轴边距(像素)
      * @param {number|null} [animationSpeed=null] - 动画速度，每帧位置变化的百分比。null或0表示不使用动画（立即移动），如需使用动画请指定大于0的值，如0.1表示每帧变化10%，数值越大移动越快
      * @param {Function} [callback=null] - 动画完成后的回调函数
      * @returns {Object} 目标位置信息
      */
-    function positionDigitalHuman(positionMode = 'center', marginX = 0, marginY = 0, animationSpeed = null, callback = null) {
+    function positionElement(element, offsets, changeOffsetElements, positionMode = 'center', marginX = 0, marginY = 0, animationSpeed = null, callback = null) {
         // 从els对象获取DOM元素
-        const canvas = els.canvas;
+        // const canvas = els.canvas;
         const mediaElement = els.mediaElement;
         
         // 检查canvas是否已有尺寸
-        if (!canvas.style.width || !canvas.style.height) {
+        if (!element.style.width || !element.style.height) {
             console.error("Canvas尺寸未设置，无法定位");
             return null;
         }
         
         // 获取canvas当前尺寸
-        const canvasWidth = parseInt(canvas.style.width);
-        const canvasHeight = parseInt(canvas.style.height);
+        const elementWidth = parseInt(element.style.width);
+        const elementHeight = parseInt(element.style.height);
         
         // 获取容器尺寸
         const containerRect = mediaElement.getBoundingClientRect();
@@ -2036,30 +2423,72 @@ document.addEventListener('DOMContentLoaded', function() {
             case 'left-bottom':
                 // 左下角定位 - canvas的左下角与容器左下角对齐(考虑边距)
                 targetLeft = marginX;
-                targetTop = containerHeight - canvasHeight - marginY;
+                targetTop = containerHeight - elementHeight - marginY;
                 console.log("左下角定位:", targetLeft, targetTop);
                 break;
-                
+        
             case 'right-bottom':
                 // 右下角定位 - canvas的右下角与容器右下角对齐(考虑边距)
-                targetLeft = containerWidth - canvasWidth - marginX;
-                targetTop = containerHeight - canvasHeight - marginY;
+                targetLeft = containerWidth - elementWidth - marginX;
+                targetTop = containerHeight - elementHeight - marginY;
                 console.log("右下角定位:", targetLeft, targetTop);
                 break;
-                
-            case 'bottom':
+        
+            case 'center-bottom':
                 // 底部居中 - canvas底边居中对齐容器底边(考虑边距)
-                targetLeft = (containerWidth - canvasWidth) / 2;
-                targetTop = containerHeight - canvasHeight - marginY;
+                targetLeft = (containerWidth - elementWidth) / 2;
+                targetTop = containerHeight - elementHeight - marginY;
                 console.log("底部居中定位:", targetLeft, targetTop);
                 break;
-                
+        
             case 'center':
             default:
                 // 完全居中 - canvas中心与容器中心对齐
-                targetLeft = (containerWidth - canvasWidth) / 2;
-                targetTop = (containerHeight - canvasHeight) / 2;
+                targetLeft = (containerWidth - elementWidth) / 2;
+                targetTop = (containerHeight - elementHeight) / 2;
                 console.log("中心定位:", targetLeft, targetTop);
+                break;
+        
+            case 'left-top':
+                // 左上角定位 - canvas的左上角与容器左上角对齐(考虑边距)
+                targetLeft = marginX;
+                targetTop = marginY;
+                console.log("左上角定位:", targetLeft, targetTop);
+                break;
+        
+            case 'left-center':
+                // 左中定位 - canvas左边沿垂直居中对齐容器左边沿(考虑边距)
+                targetLeft = marginX;
+                targetTop = (containerHeight - elementHeight) / 2;
+                console.log("左中定位:", targetLeft, targetTop);
+                break;
+        
+            case 'top':
+                // 顶部居中 - canvas顶边居中对齐容器顶边(考虑边距)
+                targetLeft = (containerWidth - elementWidth) / 2;
+                targetTop = marginY;
+                console.log("顶部居中定位:", targetLeft, targetTop);
+                break;
+        
+            case 'right-top':
+                // 右上角定位 - canvas的右上角与容器右上角对齐(考虑边距)
+                targetLeft = containerWidth - elementWidth - marginX;
+                targetTop = marginY;
+                console.log("右上角定位:", targetLeft, targetTop);
+                break;
+        
+            case 'right-center':
+                // 右中定位 - canvas右边沿垂直居中对齐容器右边沿(考虑边距)
+                targetLeft = containerWidth - elementWidth - marginX;
+                targetTop = (containerHeight - elementHeight) / 2;
+                console.log("右中定位:", targetLeft, targetTop);
+                break;
+        
+            case 'top-center':
+                // 正上定位 - canvas顶边水平居中对齐容器顶边(考虑边距)
+                targetLeft = (containerWidth - elementWidth) / 2;
+                targetTop = marginY;
+                console.log("正上定位:", targetLeft, targetTop);
                 break;
         }
         
@@ -2072,8 +2501,8 @@ document.addEventListener('DOMContentLoaded', function() {
         // targetTop = Math.max(0, Math.min(targetTop, containerHeight - canvasHeight));
         
         // 获取当前位置
-        const currentLeft = parseInt(canvas.style.left) || 0;
-        const currentTop = parseInt(canvas.style.top) || 0;
+        const currentLeft = parseInt(element.style.left) || 0;
+        const currentTop = parseInt(element.style.top) || 0;
         
         // 计算移动距离
         const deltaX = targetLeft - currentLeft;
@@ -2174,16 +2603,12 @@ document.addEventListener('DOMContentLoaded', function() {
         // 助手函数：应用位置并更新UI
         function applyPosition(left, top) {
             // 设置新位置
-            canvas.style.left = left + 'px';
-            canvas.style.top = top + 'px';
-            
-            // 更新全局位置变量
-            dhOffsets.x = left;
-            dhOffsets.y = top;
+            element.style.left = left + 'px';
+            element.style.top = top + 'px';
             
             // 更新UI控件
-            dhOffsets.x = updateSliderAndInput(els.xOffsetSlider, els.xOffsetValue, left);
-            dhOffsets.y = updateSliderAndInput(els.yOffsetSlider, els.yOffsetValue, top);
+            offsets.x = updateSliderAndInput(changeOffsetElements.xOffsetSlider, changeOffsetElements.xOffsetValue, left);
+            offsets.y = updateSliderAndInput(changeOffsetElements.yOffsetSlider, changeOffsetElements.yOffsetValue, top);
         }
         
         // 启动动画
@@ -2200,38 +2625,51 @@ document.addEventListener('DOMContentLoaded', function() {
 
     /**
      * 一键调整数字人位置和大小，同时执行动画
-     * @param {string} positionMode - 定位模式: 'left-bottom', 'right-bottom', 'center', 'bottom'
-     * @param {number} width - 目标宽度
-     * @param {number} height - 目标高度(如果为null，会根据当前比例自动计算)
+     * @param {HTMLElement} element - 要调整的元素
+     * @param {string} positionMode - 定位模式: 'left-bottom', 'right-bottom', 'center', 'bottom'等
+     * @param {Object} offsets - 偏移量对象，会被更新
+     * @param {Object} size - 尺寸对象，会被更新
+     * @param {Object} changeElements - UI控件元素对象
      * @param {number} [marginX=0] - X轴边距(像素)
      * @param {number} [marginY=0] - Y轴边距(像素)
      * @param {number|null} [animationSpeed=0.1] - 动画速度，null或0表示瞬间变化
      * @param {Function} [callback=null] - 动画完成后的回调函数
+     * @param {number} [targetWidth=null] - 目标宽度，如果提供则覆盖size.width
+     * @param {number} [targetHeight=null] - 目标高度，如果提供则覆盖size.height
+     * @param {number} [targetLeft=null] - 目标左位置，如果提供则覆盖offsets.x
+     * @param {number} [targetTop=null] - 目标上位置，如果提供则覆盖offsets.y
      * @returns {Object} 包含位置和尺寸信息的对象
      */
-    function positionAndResizeDigitalHuman(positionMode, width, height = null, marginX = 0, marginY = 0, animationSpeed = 0.1, callback = null) {
+    function positionAndResizeElement(element, positionMode, offsets, size, changeElements, marginX = 0, marginY = 0, animationSpeed = 0.1, callback = null, targetWidth = null, targetHeight = null, targetLeft = null, targetTop = null) {
+        // 使用目标宽度(如果提供)，否则使用size.width
+        const width = targetWidth !== null ? targetWidth : size.width;
+        
         // 检查参数
-        if (!positionMode || !width) {
+        if (width === null) {
             console.error("缺少必要参数");
             return null;
         }
         
         // 从els对象获取DOM元素
-        const canvas = els.canvas;
         const mediaElement = els.mediaElement;
         
         // 获取canvas当前尺寸和位置
-        const currentWidth = parseInt(canvas.style.width) || initialWidth;
-        const currentHeight = parseInt(canvas.style.height) || initialHeight;
-        const currentLeft = parseInt(canvas.style.left) || 0;
-        const currentTop = parseInt(canvas.style.top) || 0;
+        const currentWidth = parseInt(element.style.width) || initialWidth;
+        const currentHeight = parseInt(element.style.height) || initialHeight;
+        const currentLeft = parseInt(element.style.left) || 0;
+        const currentTop = parseInt(element.style.top) || 0;
         
-        // 计算目标高度（如果未指定）
-        let targetHeight = height;
-        if (targetHeight === null) {
-            // 使用当前比例计算高度
-            const currentRatio = currentHeight / currentWidth;
-            targetHeight = Math.round(width * currentRatio);
+        // 计算目标高度
+        let finalHeight = targetHeight;
+        if (finalHeight === null) {
+            if (size.height !== null && targetWidth === null) {
+                // 如果没有指定目标高度和宽度，使用size.height
+                finalHeight = size.height;
+            } else {
+                // 使用当前比例计算高度
+                const currentRatio = currentHeight / currentWidth;
+                finalHeight = Math.round(width * currentRatio);
+            }
         }
         
         // 获取容器尺寸
@@ -2240,36 +2678,79 @@ document.addEventListener('DOMContentLoaded', function() {
         const containerHeight = containerRect.height;
         
         // 计算目标位置
-        let targetLeft, targetTop;
+        // let targetLeft, targetTop;
         
         switch (positionMode) {
             case 'left-bottom':
                 // 左下角定位 - canvas的左下角与容器左下角对齐(考虑边距)
                 targetLeft = marginX;
-                targetTop = containerHeight - targetHeight - marginY;
+                targetTop = containerHeight - finalHeight - marginY;
                 console.log("左下角定位:", targetLeft, targetTop);
                 break;
-                
+        
             case 'right-bottom':
                 // 右下角定位 - canvas的右下角与容器右下角对齐(考虑边距)
                 targetLeft = containerWidth - width - marginX;
-                targetTop = containerHeight - targetHeight - marginY;
+                targetTop = containerHeight - finalHeight - marginY;
                 console.log("右下角定位:", targetLeft, targetTop);
                 break;
-                
-            case 'bottom':
+        
+            case 'center-bottom':
                 // 底部居中 - canvas底边居中对齐容器底边(考虑边距)
                 targetLeft = (containerWidth - width) / 2;
-                targetTop = containerHeight - targetHeight - marginY;
+                targetTop = containerHeight - finalHeight - marginY;
                 console.log("底部居中定位:", targetLeft, targetTop);
                 break;
-                
+        
             case 'center':
-            default:
                 // 完全居中 - canvas中心与容器中心对齐
                 targetLeft = (containerWidth - width) / 2;
-                targetTop = (containerHeight - targetHeight) / 2;
+                targetTop = (containerHeight - finalHeight) / 2;
                 console.log("中心定位:", targetLeft, targetTop);
+                break;
+        
+            case 'left-top':
+                // 左上角定位 - canvas的左上角与容器左上角对齐(考虑边距)
+                targetLeft = marginX;
+                targetTop = marginY;
+                console.log("左上角定位:", targetLeft, targetTop);
+                break;
+        
+            case 'left-center':
+                // 左中定位 - canvas左边沿垂直居中对齐容器左边沿(考虑边距)
+                targetLeft = marginX;
+                targetTop = (containerHeight - finalHeight) / 2;
+                console.log("左中定位:", targetLeft, targetTop);
+                break;
+        
+            case 'top':
+                // 顶部居中 - canvas顶边居中对齐容器顶边(考虑边距)
+                targetLeft = (containerWidth - width) / 2;
+                targetTop = marginY;
+                console.log("顶部居中定位:", targetLeft, targetTop);
+                break;
+        
+            case 'right-top':
+                // 右上角定位 - canvas的右上角与容器右上角对齐(考虑边距)
+                targetLeft = containerWidth - width - marginX;
+                targetTop = marginY;
+                console.log("右上角定位:", targetLeft, targetTop);
+                break;
+        
+            case 'right-center':
+                // 右中定位 - canvas右边沿垂直居中对齐容器右边沿(考虑边距)
+                targetLeft = containerWidth - width - marginX;
+                targetTop = (containerHeight - finalHeight) / 2;
+                console.log("右中定位:", targetLeft, targetTop);
+                break;
+        
+            case 'top-center':
+                // 正上定位 - canvas顶边水平居中对齐容器顶边(考虑边距)
+                targetLeft = (containerWidth - width) / 2;
+                targetTop = marginY;
+                console.log("正上定位:", targetLeft, targetTop);
+                break;
+            default:
                 break;
         }
         
@@ -2279,7 +2760,7 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // 计算渲染尺寸（考虑最大分辨率限制）
         let renderWidth = width;
-        let renderHeight = targetHeight;
+        let renderHeight = finalHeight;
         
         if (renderWidth > maxCanvasResolution || renderHeight > maxCanvasResolution) {
             const scaleFactor = maxCanvasResolution / Math.max(renderWidth, renderHeight);
@@ -2288,40 +2769,40 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         
         // 检查变化幅度
-        const sizeChangeTooSmall = Math.abs(width - currentWidth) < 2 && Math.abs(targetHeight - currentHeight) < 2;
+        const sizeChangeTooSmall = Math.abs(width - currentWidth) < 2 && Math.abs(finalHeight - currentHeight) < 2;
         const positionChangeTooSmall = Math.abs(targetLeft - currentLeft) < 2 && Math.abs(targetTop - currentTop) < 2;
         
         // 如果变化很小或明确指定不使用动画，则直接应用
         if ((sizeChangeTooSmall && positionChangeTooSmall) || animationSpeed === 0 || animationSpeed === null) {
             // 应用尺寸和位置
-            canvas.style.width = width + 'px';
-            canvas.style.height = targetHeight + 'px';
-            canvas.style.left = targetLeft + 'px';
-            canvas.style.top = targetTop + 'px';
+            element.style.width = width + 'px';
+            element.style.height = finalHeight + 'px';
+            element.style.left = targetLeft + 'px';
+            element.style.top = targetTop + 'px';
             
-            // 更新全局变量
-            customWidth = width;
-            customHeight = targetHeight;
-            dhOffsets.x = targetLeft;
-            dhOffsets.y = targetTop;
+            // 更新size和offsets对象
+            size.width = width;
+            size.height = finalHeight;
+            offsets.x = targetLeft;
+            offsets.y = targetTop;
             
             // 更新UI控件
-            customWidth = updateSliderAndInput(els.customWidthSlider, els.customWidthValue, width);
-            customHeight = updateSliderAndInput(els.customHeightSlider, els.customHeightValue, targetHeight);
-            dhOffsets.x = updateSliderAndInput(els.xOffsetSlider, els.xOffsetValue, targetLeft);
-            dhOffsets.y = updateSliderAndInput(els.yOffsetSlider, els.yOffsetValue, targetTop);
+            size.width = updateSliderAndInput(changeElements.widthSlider, changeElements.widthValue, width);
+            size.height = updateSliderAndInput(changeElements.heightSlider, changeElements.heightValue, finalHeight);
+            offsets.x = updateSliderAndInput(changeElements.xOffsetSlider, changeElements.xOffsetValue, targetLeft);
+            offsets.y = updateSliderAndInput(changeElements.yOffsetSlider, changeElements.yOffsetValue, targetTop);
             
             // 设置实际渲染尺寸
-            if (canvas.width !== renderWidth || canvas.height !== renderHeight) {
-                canvas.width = renderWidth;
-                canvas.height = renderHeight;
+            if (element.width !== renderWidth || element.height !== renderHeight) {
+                element.width = renderWidth;
+                element.height = renderHeight;
             }
             
             // 触发回调
             if (typeof callback === 'function') {
                 callback({
                     // width: width,
-                    // height: targetHeight,
+                    // height: finalHeight,
                     // left: targetLeft,
                     // top: targetTop,
                     // renderWidth: renderWidth,
@@ -2336,7 +2817,7 @@ document.addEventListener('DOMContentLoaded', function() {
             
             return {
                 // width: width,
-                // height: targetHeight,
+                // height: finalHeight,
                 // left: targetLeft,
                 // top: targetTop,
                 // renderWidth: renderWidth,
@@ -2390,12 +2871,12 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             
             // 高度动画
-            const heightRemaining = targetHeight - animCurrentHeight;
+            const heightRemaining = finalHeight - animCurrentHeight;
             if (Math.abs(heightRemaining) > 0.5) {
                 animCurrentHeight += heightRemaining * speed;
                 completed = false;
             } else {
-                animCurrentHeight = targetHeight;
+                animCurrentHeight = finalHeight;
             }
             
             // 左侧位置动画
@@ -2417,61 +2898,55 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             
             // 应用当前帧的尺寸和位置
-            canvas.style.width = Math.round(animCurrentWidth) + 'px';
-            canvas.style.height = Math.round(animCurrentHeight) + 'px';
-            canvas.style.left = Math.round(animCurrentLeft) + 'px';
-            canvas.style.top = Math.round(animCurrentTop) + 'px';
-            
-            // 更新全局变量
-            customWidth = Math.round(animCurrentWidth);
-            customHeight = Math.round(animCurrentHeight);
-            dhOffsets.x = Math.round(animCurrentLeft);
-            dhOffsets.y = Math.round(animCurrentTop);
+            element.style.width = Math.round(animCurrentWidth) + 'px';
+            element.style.height = Math.round(animCurrentHeight) + 'px';
+            element.style.left = Math.round(animCurrentLeft) + 'px';
+            element.style.top = Math.round(animCurrentTop) + 'px';
             
             // 更新UI控件
-            customWidth = updateSliderAndInput(els.customWidthSlider, els.customWidthValue, customWidth);
-            customHeight = updateSliderAndInput(els.customHeightSlider, els.customHeightValue, customHeight);
-            dhOffsets.x = updateSliderAndInput(els.xOffsetSlider, els.xOffsetValue, dhOffsets.x);
-            dhOffsets.y = updateSliderAndInput(els.yOffsetSlider, els.yOffsetValue, dhOffsets.y);
+            size.width = updateSliderAndInput(changeElements.widthSlider, changeElements.widthValue, Math.round(animCurrentWidth));
+            size.height = updateSliderAndInput(changeElements.heightSlider, changeElements.heightValue, Math.round(animCurrentHeight));
+            offsets.x = updateSliderAndInput(changeElements.xOffsetSlider, changeElements.xOffsetValue, Math.round(animCurrentLeft));
+            offsets.y = updateSliderAndInput(changeElements.yOffsetSlider, changeElements.yOffsetValue, Math.round(animCurrentTop));
             
             // 如果动画完成，则清理并触发回调
             if (completed) {
                 window._combinedAnimationId = null;
                 
                 // 确保最终值精确匹配目标值
-                canvas.style.width = width + 'px';
-                canvas.style.height = targetHeight + 'px';
-                canvas.style.left = targetLeft + 'px';
-                canvas.style.top = targetTop + 'px';
+                element.style.width = width + 'px';
+                element.style.height = finalHeight + 'px';
+                element.style.left = targetLeft + 'px';
+                element.style.top = targetTop + 'px';
                 
-                // 更新全局变量
-                customWidth = width;
-                customHeight = targetHeight;
-                dhOffsets.x = targetLeft;
-                dhOffsets.y = targetTop;
+                // 更新全局变量和size、offsets对象
+                size.width = width;
+                size.height = finalHeight;
+                offsets.x = targetLeft;
+                offsets.y = targetTop;
                 
                 // 更新UI控件（确保最终值准确）
-                customWidth = updateSliderAndInput(els.customWidthSlider, els.customWidthValue, width);
-                customHeight = updateSliderAndInput(els.customHeightSlider, els.customHeightValue, targetHeight);
-                dhOffsets.x = updateSliderAndInput(els.xOffsetSlider, els.xOffsetValue, targetLeft);
-                dhOffsets.y = updateSliderAndInput(els.yOffsetSlider, els.yOffsetValue, targetTop);
+                size.width = updateSliderAndInput(changeElements.widthSlider, changeElements.widthValue, width);
+                size.height = updateSliderAndInput(changeElements.heightSlider, changeElements.heightValue, finalHeight);
+                offsets.x = updateSliderAndInput(changeElements.xOffsetSlider, changeElements.xOffsetValue, targetLeft);
+                offsets.y = updateSliderAndInput(changeElements.yOffsetSlider, changeElements.yOffsetValue, targetTop);
                 
                 // 最后设置实际渲染尺寸
-                if (canvas.width !== renderWidth || canvas.height !== renderHeight) {
-                    canvas.width = renderWidth;
-                    canvas.height = renderHeight;
+                if (element.width !== renderWidth || element.height !== renderHeight) {
+                    element.width = renderWidth;
+                    element.height = renderHeight;
                 }
                 
                 // 触发回调
                 if (typeof callback === 'function') {
                     callback({
-                        // width: width,
-                        // height: targetHeight,
-                        // left: targetLeft,
-                        // top: targetTop,
-                        // renderWidth: renderWidth,
-                        // renderHeight: renderHeight,
-                        // mode: positionMode,
+                        width: width,
+                        height: finalHeight,
+                        left: targetLeft,
+                        top: targetTop,
+                        renderWidth: renderWidth,
+                        renderHeight: renderHeight,
+                        mode: positionMode,
                         previousWidth: currentWidth,
                         previousHeight: currentHeight,
                         previousLeft: currentLeft,
@@ -2491,13 +2966,13 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // 返回目标信息（动画中的实际值会逐渐接近这些值）
         return {
-            // width: width,
-            // height: targetHeight,
-            // left: targetLeft,
-            // top: targetTop,
-            // renderWidth: renderWidth,
-            // renderHeight: renderHeight,
-            // mode: positionMode,
+            width: width,
+            height: finalHeight,
+            left: targetLeft,
+            top: targetTop,
+            renderWidth: renderWidth,
+            renderHeight: renderHeight,
+            mode: positionMode,
             previousWidth: currentWidth,
             previousHeight: currentHeight,
             previousLeft: currentLeft,
@@ -2541,13 +3016,13 @@ document.addEventListener('DOMContentLoaded', function() {
         canvas.style.top = centerY + 'px';
 
         // 更新位置滑块
-        dhOffsets.x = updateSliderAndInput(els.xOffsetSlider, els.xOffsetValue, centerX);
-        dhOffsets.y = updateSliderAndInput(els.yOffsetSlider, els.yOffsetValue, centerY);
+        dhOffset.x = updateSliderAndInput(els.xOffsetSlider, els.xOffsetValue, centerX);
+        dhOffset.y = updateSliderAndInput(els.yOffsetSlider, els.yOffsetValue, centerY);
 
 
         // 更新xOffset和yOffset变量
-        dhOffsets.x = centerX;
-        dhOffsets.y = centerY;
+        dhOffset.x = centerX;
+        dhOffset.y = centerY;
 
         return { x: centerX, y: centerY };
     }

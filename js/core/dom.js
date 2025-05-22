@@ -123,6 +123,7 @@ function cacheElements() {
     elements.bgScaleValue = document.getElementById('bgScaleValue');
     elements.bgFitWidth = document.getElementById('bgFitWidth');  // 宽度铺满
     elements.bgFitHeight = document.getElementById('bgFitHeight');   // 高度铺满
+    elements.bgFitFill = document.getElementById('bgFitFill');
     // 3.对话框位置调整
     elements.chatXPositionSlider = document.getElementById('chatXPositionSlider');
     elements.chatXPositionValue = document.getElementById('chatXPositionValue');
