@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>聊天框界面</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            height: 100vh;
+            padding: 20px;
+        }
+
+        .chat-modal {
+            position: fixed;
+            left: 50px;
+            top: 50px;
+            width: 400px;
+            height: 600px;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 12px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            backdrop-filter: blur(10px);
+            display: none;
+            flex-direction: column;
+            overflow: hidden;
+            font-size: 14px;
+            transition: all 0.3s ease;
+        }
+
+        .chat-modal-header {
+            background: rgba(74, 144, 226, 0.9);
+            color: white;
+            padding: 15px 20px;
+            font-weight: 600;
+            text-align: center;
+            user-select: none;
+            transition: all 0.3s ease;
+        }
+
+        .chat-modal-scroll-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px 15px;
+            padding-bottom: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .chat-modal-scroll-container::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .chat-modal-scroll-container::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.1);
+            border-radius: 3px;
+        }
+
+        .chat-modal-scroll-container::-webkit-scrollbar-thumb {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 3px;
+        }
+
+        .chat-item {
+            display: flex;
+            gap: 8px;
+            max-width: 80%;
+            align-items: flex-start;
+        }
+
+        .chat-item.user {
+            flex-direction: row-reverse;
+            align-self: flex-end;
+        }
+
+        .chat-item img.avatar {
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            object-fit: cover;
+            flex-shrink: 0;
+        }
+
+        .chat-message {
+            margin-top: 16px;
+            padding: 8px 12px;
+            border-radius: 18px;
+            max-width: 100%;
+            word-wrap: break-word;
+            position: relative;
+            line-height: 1.4;
+            transition: all 0.3s ease;
+        }
+
+        .chat-item:not(.user) .chat-message {
+            background: rgba(240, 240, 240, 0.9);
+            color: #333;
+            border-top-left-radius: 4px;
+        }
+
+        .chat-item.user .chat-message {
+            background: rgba(74, 144, 226, 0.9);
+            color: white;
+            border-top-right-radius: 4px;
+        }
+
+        .chat-message img, .chat-message video {
+            max-width: 100%;
+            border-radius: 8px;
+            margin: 8px 0;
+            display: block;
+        }
+
+        .audio-player {
+            background: rgba(0, 0, 0, 0.1);
+            border-radius: 25px;
+            padding: 8px 16px;
+            margin: 8px 0;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .audio-player audio {
+            flex: 1;
+            height: 30px;
+        }
+
+        .rich-text {
+            margin: 4px 0;
+        }
+
+        .rich-text h3 {
+            color: inherit;
+            margin-bottom: 5px;
+            font-size: 1.1em;
+        }
+
+        .rich-text p {
+            margin-bottom: 8px;
+        }
+
+        .rich-text strong {
+            font-weight: 600;
+        }
+
+        .rich-text em {
+            font-style: italic;
+        }
+
+        /* 控制面板样式 */
+        .control-panel {
+            position: fixed;
+            right: 20px;
+            top: 20px;
+            width: 300px;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+            backdrop-filter: blur(10px);
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+
+        .control-section {
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+        }
+
+        .control-section:last-child {
+            border-bottom: none;
+            margin-bottom: 0;
+        }
+
+        .control-section h3 {
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 10px;
+            color: #333;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+
+        .control-group label {
+            font-size: 12px;
+            color: #666;
+            font-weight: 500;
+        }
+
+        .control-group input, .control-group select {
+            padding: 6px 10px;
+            border: 1px solid rgba(0, 0, 0, 0.2);
+            border-radius: 6px;
+            font-size: 12px;
+            background: rgba(255, 255, 255, 0.8);
+        }
+
+        .color-picker-group {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 5px;
+            margin-top: 5px;
+        }
+
+        .color-btn {
+            width: 30px;
+            height: 30px;
+            border: 2px solid transparent;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .color-btn:hover {
+            transform: scale(1.1);
+            border-color: rgba(0, 0, 0, 0.3);
+        }
+
+        .slider-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .slider-group input[type="range"] {
+            flex: 1;
+        }
+
+        .slider-group span {
+            font-size: 11px;
+            color: #666;
+            min-width: 30px;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 5px;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            padding: 4px 8px;
+            border: 1px solid rgba(0, 0, 0, 0.2);
+            background: rgba(255, 255, 255, 0.8);
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 11px;
+            transition: all 0.2s ease;
+        }
+
+        .btn:hover {
+            background: rgba(74, 144, 226, 0.1);
+        }
+
+        .btn.active {
+            background: rgba(74, 144, 226, 0.2);
+            border-color: rgba(74, 144, 226, 0.5);
+        }
+
+        .chat-modal-header.hidden {
+            display: none;
+        }
+
+        .chat-input-area button:hover {
+            background: rgba(74, 144, 226, 1);
+        }
+
+        .chat-input-area input:focus,
+        .chat-input-area select:focus {
+            outline: none;
+            border-color: rgba(74, 144, 226, 0.5);
+            box-shadow: 0 0 0 2px rgba(74, 144, 226, 0.2);
+        }
+
+        .chat-input-area {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 15px;
+            border-top: 1px solid rgba(0, 0, 0, 0.1);
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            z-index: 1000;
+        }
+
+        /* 确保消息内容区域不会被输入框遮挡 */
+        .chat-modal-scroll-container {
+            padding-bottom: 80px;
+        }
+
+        /* 添加切换按钮样式 */
+        .chat-toggle-btn {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            background: rgba(74, 144, 226, 0.9);
+            border: none;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+            z-index: 1001;
+            transition: all 0.3s ease;
+        }
+
+        .chat-toggle-btn:hover {
+            background: rgba(74, 144, 226, 1);
+            transform: translateX(-50%) scale(1.05);
+        }
+
+        /* 添加显示状态类 */
+        .chat-modal.show {
+            display: flex;
+        }
+    </style>
+</head>
+<body>
+    <button class="chat-toggle-btn" id="chatToggleBtn">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+        </svg>
+    </button>
+
+    <div class="chat-modal" id="chatModal">
+        <div class="chat-modal-header">
+            智能助手聊天
+        </div>
+        <div class="chat-modal-scroll-container" id="chatContainer">
+            <div class="chat-item">
+                <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='%234A90E2'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E" alt="AI" class="avatar">
+                <div class="chat-message">
+                    你好！我是智能助手，很高兴为你服务。有什么可以帮助你的吗？
+                </div>
+            </div>
+
+            <div class="chat-item user">
+                <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='%23FF6B6B'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='14' font-weight='bold'%3E用%3C/text%3E%3C/svg%3E" alt="User" class="avatar">
+                <div class="chat-message">
+                    请给我展示一些多媒体内容的例子
+                </div>
+            </div>
+
+            <div class="chat-item">
+                <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='%234A90E2'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E" alt="AI" class="avatar">
+                <div class="chat-message">
+                    <div class="rich-text">
+                        <h3>当然可以！这里是一些多媒体示例：</h3>
+                        <p><strong>图片示例：</strong></p>
+                    </div>
+                    <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='120' viewBox='0 0 200 120'%3E%3Crect width='200' height='120' fill='%23E8F4FD'/%3E%3Ccircle cx='50' cy='40' r='15' fill='%23FFD700'/%3E%3Cpath d='M0 120 Q50 80 100 90 T200 85 L200 120 Z' fill='%2332CD32'/%3E%3Ctext x='100' y='70' text-anchor='middle' fill='%23666' font-size='12'%3E示例图片%3C/text%3E%3C/svg%3E" alt="示例图片">
+                    <div class="rich-text">
+                        <p><em>这是一个美丽的风景图片示例</em></p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="chat-item">
+                <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='%234A90E2'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E" alt="AI" class="avatar">
+                <div class="chat-message">
+                    <div class="rich-text">
+                        <p><strong>音频播放器：</strong></p>
+                    </div>
+                    <div class="audio-player">
+                        <audio controls>
+                            <source src="data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhC0OT1/LJeywHJHfH8N2QQAkTXr" type="audio/wav">
+                            您的浏览器不支持音频播放。
+                        </audio>
+                    </div>
+                    <div class="rich-text">
+                        <p>这是一个音频文件示例</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="chat-item user">
+                <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='%23FF6B6B'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='14' font-weight='bold'%3E用%3C/text%3E%3C/svg%3E" alt="User" class="avatar">
+                <div class="chat-message">
+                    <div class="rich-text">
+                        <h3>很棒！</h3>
+                        <p>这些功能看起来都很不错，特别是可以自定义样式的功能。</p>
+                        <p><strong>谢谢你的演示！</strong></p>
+                    </div>
+                    <video width="200" height="120" controls>
+                        <source src="data:video/mp4;base64," type="video/mp4">
+                        您的浏览器不支持视频播放。
+                    </video>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 控制面板 -->
+    <div class="control-panel">
+        <div class="control-section">
+            <h3>整体设置</h3>
+            <div class="control-group">
+                <label>字体</label>
+                <select id="fontFamily">
+                    <option value="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">系统默认</option>
+                    <option value="Arial, sans-serif">Arial</option>
+                    <option value="'Times New Roman', serif">Times New Roman</option>
+                    <option value="'Courier New', monospace">Courier New</option>
+                    <option value="'Microsoft YaHei', sans-serif">微软雅黑</option>
+                    <option value="'SimSun', serif">宋体</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label>字号</label>
+                <div class="slider-group">
+                    <input type="range" id="fontSize" min="10" max="20" value="14">
+                    <span id="fontSizeValue">14px</span>
+                </div>
+            </div>
+            <div class="control-group">
+                <label>文本颜色</label>
+                <div class="color-picker-group">
+                    <div class="color-btn" style="background: #333" data-color="#333"></div>
+                    <div class="color-btn" style="background: #666" data-color="#666"></div>
+                    <div class="color-btn" style="background: #000" data-color="#000"></div>
+                    <div class="color-btn" style="background: #fff; border: 1px solid #ccc" data-color="#fff"></div>
+                    <div class="color-btn" style="background: #4A90E2" data-color="#4A90E2"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="control-section">
+            <h3>聊天框背景</h3>
+            <div class="control-group">
+                <label>背景颜色</label>
+                <div class="color-picker-group">
+                    <div class="color-btn" style="background: rgba(255,255,255,0.95)" data-target="modal-bg" data-color="rgba(255,255,255,0.95)"></div>
+                    <div class="color-btn" style="background: rgba(248,249,250,0.95)" data-target="modal-bg" data-color="rgba(248,249,250,0.95)"></div>
+                    <div class="color-btn" style="background: rgba(33,37,41,0.95)" data-target="modal-bg" data-color="rgba(33,37,41,0.95)"></div>
+                    <div class="color-btn" style="background: rgba(74,144,226,0.2)" data-target="modal-bg" data-color="rgba(74,144,226,0.2)"></div>
+                    <div class="color-btn" style="background: rgba(255,107,107,0.2)" data-target="modal-bg" data-color="rgba(255,107,107,0.2)"></div>
+                </div>
+            </div>
+            <div class="control-group">
+                <label>背景透明度</label>
+                <div class="slider-group">
+                    <input type="range" id="modalOpacity" min="0" max="1" step="0.1" value="0.95">
+                    <span id="modalOpacityValue">0.95</span>
+                </div>
+            </div>
+            <div class="control-group">
+                <label>消息透明度</label>
+                <div class="slider-group">
+                    <input type="range" id="messageOpacity" min="0" max="1" step="0.1" value="0.9">
+                    <span id="messageOpacityValue">0.9</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="control-section">
+            <h3>用户消息</h3>
+            <div class="control-group">
+                <label>背景颜色</label>
+                <div class="color-picker-group">
+                    <div class="color-btn" style="background: rgba(74,144,226,0.9)" data-target="user-bg" data-color="rgba(74,144,226,0.9)"></div>
+                    <div class="color-btn" style="background: rgba(255,107,107,0.9)" data-target="user-bg" data-color="rgba(255,107,107,0.9)"></div>
+                    <div class="color-btn" style="background: rgba(76,175,80,0.9)" data-target="user-bg" data-color="rgba(76,175,80,0.9)"></div>
+                    <div class="color-btn" style="background: rgba(156,39,176,0.9)" data-target="user-bg" data-color="rgba(156,39,176,0.9)"></div>
+                    <div class="color-btn" style="background: rgba(255,152,0,0.9)" data-target="user-bg" data-color="rgba(255,152,0,0.9)"></div>
+                </div>
+            </div>
+            <div class="control-group">
+                <label>文字颜色</label>
+                <div class="color-picker-group">
+                    <div class="color-btn" style="background: #fff" data-target="user-color" data-color="#fff"></div>
+                    <div class="color-btn" style="background: #333" data-target="user-color" data-color="#333"></div>
+                    <div class="color-btn" style="background: #000" data-target="user-color" data-color="#000"></div>
+                    <div class="color-btn" style="background: #4A90E2" data-target="user-color" data-color="#4A90E2"></div>
+                    <div class="color-btn" style="background: #FF6B6B" data-target="user-color" data-color="#FF6B6B"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="control-section">
+            <h3>系统消息</h3>
+            <div class="control-group">
+                <label>背景颜色</label>
+                <div class="color-picker-group">
+                    <div class="color-btn" style="background: rgba(240,240,240,0.9)" data-target="system-bg" data-color="rgba(240,240,240,0.9)"></div>
+                    <div class="color-btn" style="background: rgba(248,249,250,0.9)" data-target="system-bg" data-color="rgba(248,249,250,0.9)"></div>
+                    <div class="color-btn" style="background: rgba(230,230,230,0.9)" data-target="system-bg" data-color="rgba(230,230,230,0.9)"></div>
+                    <div class="color-btn" style="background: rgba(224,247,250,0.9)" data-target="system-bg" data-color="rgba(224,247,250,0.9)"></div>
+                    <div class="color-btn" style="background: rgba(255,248,225,0.9)" data-target="system-bg" data-color="rgba(255,248,225,0.9)"></div>
+                </div>
+            </div>
+            <div class="control-group">
+                <label>文字颜色</label>
+                <div class="color-picker-group">
+                    <div class="color-btn" style="background: #333" data-target="system-color" data-color="#333"></div>
+                    <div class="color-btn" style="background: #666" data-target="system-color" data-color="#666"></div>
+                    <div class="color-btn" style="background: #000" data-target="system-color" data-color="#000"></div>
+                    <div class="color-btn" style="background: #4A90E2" data-target="system-color" data-color="#4A90E2"></div>
+                    <div class="color-btn" style="background: #FF6B6B" data-target="system-color" data-color="#FF6B6B"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="control-section">
+            <h3>快捷主题</h3>
+            <div class="btn-group">
+                <button class="btn" onclick="applyTheme('light')">浅色主题</button>
+                <button class="btn" onclick="applyTheme('dark')">深色主题</button>
+                <button class="btn" onclick="applyTheme('blue')">蓝色主题</button>
+                <button class="btn" onclick="applyTheme('green')">绿色主题</button>
+                <button class="btn" onclick="applyTheme('reset')">重置</button>
+            </div>
+        </div>
+
+        <div class="control-section">
+            <h3>界面设置</h3>
+            <div class="control-group">
+                <label>
+                    <input type="checkbox" id="hideHeader"> 隐藏标题栏
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <div class="chat-input-area" style="
+        padding: 15px;
+        border-top: 1px solid rgba(0, 0, 0, 0.1);
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        background: rgba(255, 255, 255, 0.95);
+        border-bottom-left-radius: 12px;
+        border-bottom-right-radius: 12px;
+    ">
+        <select id="messageType" style="
+            padding: 8px;
+            border: 1px solid rgba(0, 0, 0, 0.2);
+            border-radius: 6px;
+            background: white;
+            flex: 0 0 100px;
+        ">
+            <option value="system">系统</option>
+            <option value="user">用户</option>
+        </select>
+        <input type="text" id="messageInput" placeholder="输入消息..." style="
+            flex: 1;
+            padding: 8px 12px;
+            border: 1px solid rgba(0, 0, 0, 0.2);
+            border-radius: 6px;
+            font-size: 14px;
+        ">
+        <button id="sendMessage" style="
+            padding: 8px 16px;
+            background: rgba(74, 144, 226, 0.9);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background 0.3s;
+        ">发送</button>
+    </div>
+
+    <script>
+        // 获取元素
+        const chatModal = document.getElementById('chatModal');
+        const fontSizeSlider = document.getElementById('fontSize');
+        const fontSizeValue = document.getElementById('fontSizeValue');
+        const fontFamilySelect = document.getElementById('fontFamily');
+        const modalOpacitySlider = document.getElementById('modalOpacity');
+        const modalOpacityValue = document.getElementById('modalOpacityValue');
+        const hideHeaderCheckbox = document.getElementById('hideHeader');
+        const messageInput = document.getElementById('messageInput');
+        const messageType = document.getElementById('messageType');
+        const sendMessageBtn = document.getElementById('sendMessage');
+        const header = document.querySelector('.chat-modal-header');
+        const chatContainer = document.getElementById('chatContainer');
+
+        // 字号控制
+        fontSizeSlider.addEventListener('input', function() {
+            const size = this.value;
+            fontSizeValue.textContent = size + 'px';
+            chatModal.style.fontSize = size + 'px';
+            
+            // 根据字号调整容器大小
+            const scale = size / 14;
+            const newWidth = Math.max(350, 400 * scale);
+            const newHeight = Math.max(500, 600 * scale);
+            chatModal.style.width = newWidth + 'px';
+            chatModal.style.height = newHeight + 'px';
+        });
+
+        // 字体控制
+        fontFamilySelect.addEventListener('change', function() {
+            chatModal.style.fontFamily = this.value;
+        });
+
+        // 透明度控制
+        modalOpacitySlider.addEventListener('input', function() {
+            modalOpacityValue.textContent = this.value;
+            const currentBg = chatModal.style.backgroundColor || 'rgba(255, 255, 255, 0.95)';
+            const colorMatch = currentBg.match(/rgba?\(([^)]+)\)/);
+            if (colorMatch) {
+                const rgb = colorMatch[1].split(',').slice(0, 3).join(',');
+                chatModal.style.backgroundColor = `rgba(${rgb}, ${this.value})`;
+                
+                // 同时更新header的透明度
+                const header = chatModal.querySelector('.chat-modal-header');
+                const headerBg = header.style.backgroundColor || 'rgba(74, 144, 226, 0.9)';
+                const headerColorMatch = headerBg.match(/rgba?\(([^)]+)\)/);
+                if (headerColorMatch) {
+                    const headerRgb = headerColorMatch[1].split(',').slice(0, 3).join(',');
+                    header.style.backgroundColor = `rgba(${headerRgb}, ${this.value})`;
+                }
+            }
+        });
+
+        // 颜色选择器
+        document.addEventListener('click', function(e) {
+            if (e.target.classList.contains('color-btn')) {
+                const color = e.target.dataset.color;
+                const target = e.target.dataset.target;
+
+                if (target === 'modal-bg') {
+                    chatModal.style.backgroundColor = color;
+                    // 同时更新header背景，保持相同的透明度
+                    const header = chatModal.querySelector('.chat-modal-header');
+                    const colorMatch = color.match(/rgba?\(([^)]+)\)/);
+                    if (colorMatch) {
+                        const opacity = modalOpacitySlider.value;
+                        const rgb = colorMatch[1].split(',').slice(0, 3).join(',');
+                        // header使用稍深一点的颜色
+                        const headerRgb = rgb.split(',').map((val, i) => {
+                            if (i < 3) return Math.max(0, parseInt(val.trim()) - 20);
+                            return val;
+                        }).join(',');
+                        header.style.backgroundColor = `rgba(${headerRgb}, ${opacity})`;
+                    }
+                } else if (target === 'user-bg') {
+                    const userMessages = document.querySelectorAll('.chat-item.user .chat-message');
+                    userMessages.forEach(msg => msg.style.backgroundColor = color);
+                } else if (target === 'user-color') {
+                    const userMessages = document.querySelectorAll('.chat-item.user .chat-message');
+                    userMessages.forEach(msg => msg.style.color = color);
+                } else if (target === 'system-bg') {
+                    const systemMessages = document.querySelectorAll('.chat-item:not(.user) .chat-message');
+                    systemMessages.forEach(msg => msg.style.backgroundColor = color);
+                } else if (target === 'system-color') {
+                    const systemMessages = document.querySelectorAll('.chat-item:not(.user) .chat-message');
+                    systemMessages.forEach(msg => msg.style.color = color);
+                } else {
+                    // 整体文本颜色 - 只影响聊天内容区域
+                    const chatContainer = document.getElementById('chatContainer');
+                    chatContainer.style.color = color;
+                    // 同时更新所有没有自定义颜色的消息
+                    const allMessages = document.querySelectorAll('.chat-message');
+                    allMessages.forEach(msg => {
+                        if (!msg.style.color) {
+                            msg.style.color = color;
+                        }
+                    });
+                }
+            }
+        });
+
+        // 主题预设
+        function applyTheme(theme) {
+            const header = chatModal.querySelector('.chat-modal-header');
+            const opacity = modalOpacitySlider.value;
+            let systemBg, systemColor, userBg, userColor;
+            
+            switch(theme) {
+                case 'light':
+                    chatModal.style.backgroundColor = `rgba(255, 255, 255, ${opacity})`;
+                    header.style.backgroundColor = `rgba(74, 144, 226, ${opacity})`;
+                    header.style.color = '#fff';
+                    document.getElementById('chatContainer').style.color = '#333';
+                    systemBg = 'rgba(240, 240, 240, 0.9)';
+                    systemColor = '#333';
+                    userBg = 'rgba(74, 144, 226, 0.9)';
+                    userColor = '#fff';
+                    break;
+                case 'dark':
+                    chatModal.style.backgroundColor = `rgba(33, 37, 41, ${opacity})`;
+                    header.style.backgroundColor = `rgba(13, 17, 21, ${opacity})`;
+                    header.style.color = '#fff';
+                    document.getElementById('chatContainer').style.color = '#fff';
+                    systemBg = 'rgba(52, 58, 64, 0.9)';
+                    systemColor = '#fff';
+                    userBg = 'rgba(74, 144, 226, 0.9)';
+                    userColor = '#fff';
+                    break;
+                case 'blue':
+                    chatModal.style.backgroundColor = `rgba(224, 247, 250, ${opacity})`;
+                    header.style.backgroundColor = `rgba(74, 144, 226, ${opacity})`;
+                    header.style.color = '#fff';
+                    document.getElementById('chatContainer').style.color = '#333';
+                    systemBg = 'rgba(240, 248, 255, 0.9)';
+                    systemColor = '#333';
+                    userBg = 'rgba(74, 144, 226, 0.9)';
+                    userColor = '#fff';
+                    break;
+                case 'green':
+                    chatModal.style.backgroundColor = `rgba(232, 245, 233, ${opacity})`;
+                    header.style.backgroundColor = `rgba(76, 175, 80, ${opacity})`;
+                    header.style.color = '#fff';
+                    document.getElementById('chatContainer').style.color = '#333';
+                    systemBg = 'rgba(240, 248, 240, 0.9)';
+                    systemColor = '#333';
+                    userBg = 'rgba(76, 175, 80, 0.9)';
+                    userColor = '#fff';
+                    break;
+                case 'reset':
+                    chatModal.style.cssText = '';
+                    chatModal.className = 'chat-modal';
+                    chatModal.style.position = 'absolute';
+                    chatModal.style.left = '50px';
+                    chatModal.style.top = '50px';
+                    header.style.cssText = '';
+                    document.getElementById('chatContainer').style.color = '';
+                    systemBg = 'rgba(240, 240, 240, 0.9)';
+                    systemColor = '#333';
+                    userBg = 'rgba(74, 144, 226, 0.9)';
+                    userColor = '#fff';
+                    break;
+            }
+
+            // 更新所有现有消息的样式
+            const systemMessages = document.querySelectorAll('.chat-item:not(.user) .chat-message');
+            const userMessages = document.querySelectorAll('.chat-item.user .chat-message');
+            
+            systemMessages.forEach(msg => {
+                msg.style.backgroundColor = systemBg;
+                msg.style.color = systemColor;
+            });
+            
+            userMessages.forEach(msg => {
+                msg.style.backgroundColor = userBg;
+                msg.style.color = userColor;
+            });
+        }
+
+        function resetMessageStyles() {
+            const allMessages = document.querySelectorAll('.chat-message');
+            allMessages.forEach(msg => {
+                msg.style.cssText = '';
+            });
+        }
+
+        // 滚动到底部
+        function scrollToBottom() {
+            const container = document.getElementById('chatContainer');
+            container.scrollTop = container.scrollHeight;
+        }
+
+        // 初始化时滚动到底部
+        setTimeout(scrollToBottom, 100);
+
+        // 处理header显示/隐藏
+        hideHeaderCheckbox.addEventListener('change', function() {
+            header.classList.toggle('hidden', this.checked);
+        });
+
+        // 添加消息到聊天框
+        function addMessage(text, type) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `chat-item${type === 'user' ? ' user' : ''}`;
+            
+            const avatar = document.createElement('img');
+            avatar.className = 'avatar' + (type === 'user' ? '' : ' system-avatar');
+            avatar.alt = type === 'user' ? 'User' : 'AI';
+            avatar.src = type === 'user' 
+                ? "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='%23FF6B6B'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='14' font-weight='bold'%3E用%3C/text%3E%3C/svg%3E"
+                : "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='%234A90E2'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E";
+
+            const message = document.createElement('div');
+            message.className = 'chat-message';
+            message.textContent = text;
+
+            // 获取当前主题的消息样式
+            const currentThemeStyles = getCurrentThemeStyles();
+            if (type === 'user') {
+                message.style.backgroundColor = currentThemeStyles.userBg;
+                message.style.color = currentThemeStyles.userColor;
+            } else {
+                message.style.backgroundColor = currentThemeStyles.systemBg;
+                message.style.color = currentThemeStyles.systemColor;
+            }
+
+            messageDiv.appendChild(avatar);
+            messageDiv.appendChild(message);
+            chatContainer.appendChild(messageDiv);
+
+            // 滚动到底部
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        // 添加获取当前主题样式的函数
+        function getCurrentThemeStyles() {
+            // 获取一个现有的系统消息和用户消息作为样式参考
+            const existingSystemMessage = document.querySelector('.chat-item:not(.user) .chat-message');
+            const existingUserMessage = document.querySelector('.chat-item.user .chat-message');
+
+            return {
+                systemBg: existingSystemMessage 
+                    ? window.getComputedStyle(existingSystemMessage).backgroundColor 
+                    : 'rgba(240, 240, 240, 0.9)',
+                systemColor: existingSystemMessage 
+                    ? window.getComputedStyle(existingSystemMessage).color 
+                    : '#333',
+                userBg: existingUserMessage 
+                    ? window.getComputedStyle(existingUserMessage).backgroundColor 
+                    : 'rgba(74, 144, 226, 0.9)',
+                userColor: existingUserMessage 
+                    ? window.getComputedStyle(existingUserMessage).color 
+                    : '#fff'
+            };
+        }
+
+        // 发送消息处理
+        function sendMessage() {
+            const text = messageInput.value.trim();
+            if (!text) return;
+
+            const type = messageType.value;
+            addMessage(text, type);
+            messageInput.value = '';
+        }
+
+        // 绑定发送消息事件
+        sendMessageBtn.addEventListener('click', sendMessage);
+        messageInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        // 添加切换按钮逻辑
+        const chatToggleBtn = document.getElementById('chatToggleBtn');
+        chatToggleBtn.addEventListener('click', function() {
+            chatModal.classList.toggle('show');
+        });
+
+        // 获取消息透明度控制元素
+        const messageOpacitySlider = document.getElementById('messageOpacity');
+        const messageOpacityValue = document.getElementById('messageOpacityValue');
+
+        // 消息透明度控制
+        messageOpacitySlider.addEventListener('input', function() {
+            messageOpacityValue.textContent = this.value;
+            const opacity = this.value;
+            
+            // 更新系统消息透明度
+            const systemMessages = document.querySelectorAll('.chat-item:not(.user) .chat-message');
+            systemMessages.forEach(msg => {
+                const currentBg = msg.style.backgroundColor || 'rgba(240, 240, 240, 0.9)';
+                const colorMatch = currentBg.match(/rgba?\(([^)]+)\)/);
+                if (colorMatch) {
+                    const rgb = colorMatch[1].split(',').slice(0, 3).join(',');
+                    msg.style.backgroundColor = `rgba(${rgb}, ${opacity})`;
+                }
+            });
+            
+            // 更新用户消息透明度
+            const userMessages = document.querySelectorAll('.chat-item.user .chat-message');
+            userMessages.forEach(msg => {
+                const currentBg = msg.style.backgroundColor || 'rgba(74, 144, 226, 0.9)';
+                const colorMatch = currentBg.match(/rgba?\(([^)]+)\)/);
+                if (colorMatch) {
+                    const rgb = colorMatch[1].split(',').slice(0, 3).join(',');
+                    msg.style.backgroundColor = `rgba(${rgb}, ${opacity})`;
+                }
+            });
+        });
+    </script>
+</body>
+</html>

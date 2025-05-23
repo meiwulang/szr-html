@@ -1,4 +1,11 @@
-// RGB 转 HSV 函数
+
+/**
+ * RGB 转 HSV 函数
+ * @param {number} r - 红色通道值
+ * @param {number} g - 绿色通道值
+ * @param {number} b - 蓝色通道值
+ * @returns {Object} 包含HSV值的对象
+ */
 export function rgbToHsv(r, g, b) {
     r /= 255;
     g /= 255;
@@ -98,6 +105,14 @@ export function rgbToHex(r, g, b) {
     return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
 }
 
+/**
+ * 应用抗锯齿
+ * @param {ImageData} imageData - 图像数据
+ * @param {number} width - 图像宽度
+ * @param {number} height - 图像高度
+ * @param {number} strength - 抗锯齿强度 (0-100)
+ * @returns {ImageData} 处理后的图像数据
+ */
 export function applyAntiAliasing(imageData, width, height, strength) {
     if (strength <= 0) return imageData; // 如果强度为0，不做任何处理
 

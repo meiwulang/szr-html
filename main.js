@@ -146,6 +146,16 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // 人脸识别框相关变量
     let faceDetectionContainer = null;
+
+    // 无人直播相关变量
+    let nbLivePath = null;
+
+    // 对话框相关变量
+    let chatModalOffset = {
+        x: 0,
+        y: 0
+    };
+
     // element 元素打包
     let dhOffsetElements = {
         xOffsetSlider: els.xOffsetSlider,
@@ -165,6 +175,7 @@ document.addEventListener('DOMContentLoaded', function() {
         ...dhOffsetElements,
         ...dhSizeElements
     };
+    
     //#endregion 变量定义结束
     
     //#region 数字人基础板块方法定义
@@ -558,12 +569,12 @@ document.addEventListener('DOMContentLoaded', function() {
             const newTop = currentTop - (heightDiff / 2);
             
             // 直接设置渲染尺寸
-            canvas.width = renderWidth;
-            canvas.height = renderHeight;
+        canvas.width = renderWidth;
+        canvas.height = renderHeight;
             
             // 更新显示尺寸
-            canvas.style.width = displayWidth + 'px';
-            canvas.style.height = displayHeight + 'px';
+        canvas.style.width = displayWidth + 'px';
+        canvas.style.height = displayHeight + 'px';
             
             // 保持中心点不变
             canvas.style.left = Math.round(newLeft) + 'px';
@@ -612,7 +623,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // 每帧都更新背景颜色，确保实时反映用户的颜色选择
             bgColorRGB = hexToRgb(inputBgColorHex);
         }
-        
+
         // 使用WebGL进行绿幕处理
         webgl.webglDrawFrame(videoElement, renderWidth, renderHeight, bgColorRGB, tolerance, antiAliasingStrength);
 
@@ -676,8 +687,12 @@ document.addEventListener('DOMContentLoaded', function() {
         els.messageInput.value = '';
     }
 
+    function clearNbLivePath() {
+        els.nbLivePathInput.value = '';
+    }
+
     // 处理消息发送逻辑
-    function handleMessageSend() {
+    async function handleMessageSend() {
         console.log('正在处理消息发送...');
         
         // 从UI模块获取输入值
@@ -704,7 +719,12 @@ document.addEventListener('DOMContentLoaded', function() {
             // }
             
             // 发送消息到后端
-            sendChatMessageToServer(message, type, sessionId, interrupt);
+            const res = await sendChatMessageToServer(message, type, sessionId, interrupt);
+
+            if (res.code === 0) {
+                // 清空输入框
+                clearMessageInput();
+            }
         }
     }
 
@@ -718,8 +738,6 @@ document.addEventListener('DOMContentLoaded', function() {
         });
 
         console.log('后端响应:', data);
-        // 清空输入框
-        clearMessageInput();
 
         return data; // 返回响应数据，供调用者使用
     }
@@ -740,6 +758,32 @@ document.addEventListener('DOMContentLoaded', function() {
     async function getDHPersonaText() {
         personaText = await getConfigFromServer(els.sessionId);
         els.configSelect.value = personaText;
+    }
+
+    async function submitNbLivePath() {
+        if (!nbLivePath) {
+            showToast('请输入文件夹路径!', 'error');
+            return;
+        }
+        const res = await submitNbPathSubmitToServer(nbLivePath);
+        if (res.code === 0) {
+            showToast('提交成功!');
+            clearNbLivePath();
+        } else {
+            showToast('提交失败: ' + res.message, 'error');
+        }
+    }
+
+    async function submitNbPathSubmitToServer(path) {
+        // const path = els.nbLivePath.value;
+        const data = await request.httpPost('/nblivepath', {
+            sessionid: els.sessionId,
+            path: path
+        });
+
+        console.log('后端响应:', data);
+
+        return data;
     }
 
     // 背景模块
@@ -906,7 +950,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function clearAllBackgrounds(animate = true, fadeTime = 500) {
         const elements = [els.backgroundVideo, els.backgroundGif, els.backgroundImage];
         
-        elements.forEach(el => {
+        els.forEach(el => {
             if (animate) {
                 el.style.transition = `opacity ${fadeTime}ms ease`;
                 el.style.opacity = '0';
@@ -1165,7 +1209,7 @@ document.addEventListener('DOMContentLoaded', function() {
             bgFit = fitType;
             bgFitHandle(mediaElement, fitType)
         });
-
+        
         // 将背景缩放滑块与媒体元素关联
         els.bgScaleSlider.addEventListener('input', function() {
             bgScale = parseInt(this.value);
@@ -1271,6 +1315,7 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // 拖动状态标记
         let dragRequestId = null;
+        let originalTransition = '';
         
         // 初始应用样式
         if (draggableClass && typeof isDraggableFn === 'function' && isDraggableFn()) {
@@ -1284,32 +1329,36 @@ document.addEventListener('DOMContentLoaded', function() {
                 window.isDragging = false;
                 window.activeDragInstanceId = null;
             
-                // 恢复把手样式
-                if (draggingClass) {
-                    dragHandle.classList.remove(draggingClass);
-                }
+            // 恢复把手样式
+            if (draggingClass) {
+                dragHandle.classList.remove(draggingClass);
+            }
+            
+            if (draggableClass) {
+                dragHandle.classList.add(draggableClass);
+            }
                 
-                if (draggableClass) {
-                    dragHandle.classList.add(draggableClass);
-                }
-                
-                if (dragRequestId) {
-                    cancelAnimationFrame(dragRequestId);
-                    dragRequestId = null;
+                // 恢复原始 transition
+                element.style.transition = originalTransition;
+            
+            if (dragRequestId) {
+                cancelAnimationFrame(dragRequestId);
+                dragRequestId = null;
                 }
             }
         };
         
         // 鼠标按下事件处理
         const handleMouseDown = function(e) {
-            // 调试信息
-            console.log("鼠标按下，isDraggableFn返回:", isDraggableFn ? isDraggableFn() : "未定义");
-            
             if (typeof isDraggableFn === 'function' && !isDraggableFn()) return;
             
             // 设置全局拖动状态和当前活动拖动实例
             window.isDragging = true;
             window.activeDragInstanceId = dragInstanceId;
+            
+            // 保存并禁用 transition
+            originalTransition = element.style.transition;
+            element.style.transition = 'none';
             
             // 添加拖动状态类到把手
             if (draggingClass) {
@@ -1322,18 +1371,14 @@ document.addEventListener('DOMContentLoaded', function() {
             
             // 获取当前位置，考虑是使用margin还是left/top
             if (useMargin) {
-                // 对于使用margin的元素，需要从计算样式中获取当前margin值
                 const computedStyle = window.getComputedStyle(element);
                 const currentMarginLeft = parseInt(computedStyle.marginLeft) || 0;
                 const currentMarginTop = parseInt(computedStyle.marginTop) || 0;
-                
-                // 计算点击位置相对于元素左上角加上当前margin的偏移
                 offsets.x = e.clientX - rect.left + currentMarginLeft;
                 offsets.y = e.clientY - rect.top + currentMarginTop;
             } else {
-                // 对于使用left/top的元素，直接计算点击位置相对于元素左上角的偏移
-                offsets.x = e.clientX - rect.left;
-                offsets.y = e.clientY - rect.top;
+            offsets.x = e.clientX - rect.left;
+            offsets.y = e.clientY - rect.top;
             }
             
             // 防止拖动时选择其他元素
@@ -1437,8 +1482,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     offsets.y = touch.clientY - rect.top + currentMarginTop;
                 } else {
                     // 对于使用left/top的元素，直接计算点击位置相对于元素左上角的偏移
-                    offsets.x = touch.clientX - rect.left;
-                    offsets.y = touch.clientY - rect.top;
+                offsets.x = touch.clientX - rect.left;
+                offsets.y = touch.clientY - rect.top;
                 }
                 
                 // 防止触摸时的页面滚动
@@ -1604,11 +1649,11 @@ document.addEventListener('DOMContentLoaded', function() {
     function updateSliderAndInput(slider, input, value) {
 
         if (value !== null) {
-            if (slider) {
-                slider.value = value;
-            }
-            if (input) {
-                input.value = value;
+        if (slider) {
+            slider.value = value;
+        }
+        if (input) {
+            input.value = value;
             }
         }
 
@@ -1662,8 +1707,43 @@ document.addEventListener('DOMContentLoaded', function() {
         messageText = els.messageInput.value;
         messageInterrupt = els.interruptToggle.checked;
         messageType = els.messageTypeSelect.value;
+        useBehindUi = els.uiAutoHideSwitch.checked;
+        useBehindUiTime = parseInt(els.uiAutoHideDelay.value);
     }
 
+    // 显示提示弹窗
+    function showToast(message, type = 'success', duration = 3000) {
+        els.toastMessage.textContent = message;
+        
+        // 根据类型设置不同的背景色
+        if (type === 'error') {
+            els.successToast.style.backgroundColor = '#f44336';
+        } else if (type === 'info') {
+            els.successToast.style.backgroundColor = '#2196F3';
+        } else if (type === 'warning') {
+            els.successToast.style.backgroundColor = '#ff9800';
+        } else {
+            els.successToast.style.backgroundColor = '#4caf50';
+        }
+        
+        // 显示弹窗
+        els.successToast.style.display = 'block';
+        
+        // 动画显示
+        setTimeout(() => {
+            els.successToast.style.opacity = 1;
+        }, 10);
+        
+        // 指定时间后消失
+        setTimeout(() => {
+            els.successToast.style.opacity = 0;
+            
+            // 等待淡出动画完成后隐藏
+            setTimeout(() => {
+                els.successToast.style.display = 'none';
+            }, 300);
+        }, duration);
+    }
 
     // 数字人基础板块控件事件绑定方法
     function addSystemEventListener() {
@@ -1807,6 +1887,8 @@ document.addEventListener('DOMContentLoaded', function() {
         addDraggingEventHandle(els.settingsModal, els.dragHandle, settingsModalOffset, true, 'draggable', 'dragging');
 
         addDraggingEventHandle(els.canvas, els.canvas, dhOffset, false, 'draggable', 'dragging', () => isSpacePressed, dhOffsetElements);
+        
+        addDraggingEventHandle(els.chatModal, els.chatModalHeader, chatModalOffset, true, 'draggable', 'dragging');
         
         // 添加滚轮事件监听，并拿到清除方法
         const clearWheelEvent = document.addEventListener('wheel', (e) => eventDHWheelHandle(e, els.canvas, 0.1, isSpacePressed));
@@ -2058,6 +2140,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             });
         });
+
+        els.showChatModalButton.addEventListener('click', function() {
+            els.chatModal.classList.toggle('show');
+        });
         // 纯 ui 逻辑部分结束
           
 
@@ -2087,6 +2173,16 @@ document.addEventListener('DOMContentLoaded', function() {
             handleMessageSend();
         });
 
+        // 无人直播路径提交按钮
+        els.submitNbPath.addEventListener('click', function(e) {
+            e.preventDefault();
+            submitNbLivePath();
+        });
+
+        // 无人直播路径输入框
+        els.nbLivePathInput.addEventListener('input', function() {
+            nbLivePath = this.value;
+        });
     }
 
     function initializeUI() {
@@ -2500,21 +2596,21 @@ document.addEventListener('DOMContentLoaded', function() {
                 targetTop = containerHeight - elementHeight - marginY;
                 console.log("左下角定位:", targetLeft, targetTop);
                 break;
-        
+                
             case 'right-bottom':
                 // 右下角定位 - canvas的右下角与容器右下角对齐(考虑边距)
                 targetLeft = containerWidth - elementWidth - marginX;
                 targetTop = containerHeight - elementHeight - marginY;
                 console.log("右下角定位:", targetLeft, targetTop);
                 break;
-        
+                
             case 'center-bottom':
                 // 底部居中 - canvas底边居中对齐容器底边(考虑边距)
                 targetLeft = (containerWidth - elementWidth) / 2;
                 targetTop = containerHeight - elementHeight - marginY;
                 console.log("底部居中定位:", targetLeft, targetTop);
                 break;
-        
+                
             case 'center':
             default:
                 // 完全居中 - canvas中心与容器中心对齐
@@ -2740,8 +2836,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 // 如果没有指定目标高度和宽度，使用size.height
                 finalHeight = size.height;
             } else {
-                // 使用当前比例计算高度
-                const currentRatio = currentHeight / currentWidth;
+            // 使用当前比例计算高度
+            const currentRatio = currentHeight / currentWidth;
                 finalHeight = Math.round(width * currentRatio);
             }
         }
@@ -2761,21 +2857,21 @@ document.addEventListener('DOMContentLoaded', function() {
                 targetTop = containerHeight - finalHeight - marginY;
                 console.log("左下角定位:", targetLeft, targetTop);
                 break;
-        
+                
             case 'right-bottom':
                 // 右下角定位 - canvas的右下角与容器右下角对齐(考虑边距)
                 targetLeft = containerWidth - width - marginX;
                 targetTop = containerHeight - finalHeight - marginY;
                 console.log("右下角定位:", targetLeft, targetTop);
                 break;
-        
+                
             case 'center-bottom':
                 // 底部居中 - canvas底边居中对齐容器底边(考虑边距)
                 targetLeft = (containerWidth - width) / 2;
                 targetTop = containerHeight - finalHeight - marginY;
                 console.log("底部居中定位:", targetLeft, targetTop);
                 break;
-        
+                
             case 'center':
                 // 完全居中 - canvas中心与容器中心对齐
                 targetLeft = (containerWidth - width) / 2;

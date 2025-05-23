@@ -5,7 +5,7 @@ export function createPeerConnection(config) {
     return new RTCPeerConnection(config);
 }
 
-// 为PeerConnection添加视频和音频的收发器
+// 为 PeerConnection 添加视频和音频的收发器
 export function addTransceivers(pc) {
     pc.addTransceiver('video', { direction: 'recvonly' });
     pc.addTransceiver('audio', { direction: 'recvonly' });

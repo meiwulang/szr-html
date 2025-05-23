@@ -38,10 +38,11 @@ function cacheElements() {
     elements.settingsButton = document.getElementById('settings-button');
     elements.closeModalButton = document.getElementById('close-modal');
     // ----- 对话框元素
-    elements.chatModal = document.getElementById('chat-modal');
-    elements.chatContent = document.getElementById('chat-content');
+    elements.chatModal = document.getElementById('chatModal');
+    elements.chatModalHeader = document.getElementById('chatModalHeader');
+    elements.chatContainer = document.getElementById('chatContainer');
     // ----- 小屏下的语音按钮
-    elements.voiceRecognitionButton = document.getElementById('voice-recognition-button');
+    // elements.voiceRecognitionButton = document.getElementById('voice-recognition-button');
     // ----- 科技感媒体播放框
     elements.techMediaPlayer = document.getElementById('tech-media-player');
 
@@ -164,10 +165,11 @@ function cacheElements() {
     elements.faceDetectionToggle = document.getElementById('face-detection-toggle');
     // --- (6) 无人直播
     elements.browseBtn = document.getElementById('browse-folder-btn');
-    elements.pathInput = document.getElementById('nb-live-path');
+    elements.nbLivePathInput = document.getElementById('nb-live-path');
     elements.submitBtn = document.getElementById('nb-path');
-    elements.successToast = document.getElementById('nb-success-toast');
-    elements.toastMessage = document.getElementById('nb-toast-message');
+    elements.successToast = document.getElementById('success-toast');
+    elements.toastMessage = document.getElementById('toast-message');
+    elements.submitNbPath = document.getElementById('submit-nb-path');
 }
 
 // 设置元素的 innerHTML 内容
