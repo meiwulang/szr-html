@@ -1,11 +1,26 @@
 import { elements, domInit } from './js/core/dom.js'
 const els = elements;
-import * as websocket from './js/core/websocket.js'
+import WebSocketManager, { 
+    createConnection,
+    CONNECTION_STATES 
+} from './utils/websocket.js';
 import * as webrtc from './js/core/webrtc.js';
 import * as webgl from './js/core/webgl.js';
 import * as storage from './utils/storage.js';
 import * as request from './utils/http.js';
 import { detectDominantColor, rgbToHex, hexToRgb } from './utils/graphics.js';
+
+// 定义连接类型常量
+const CONNECTION_TYPES = {
+    DIGITAL_HUMAN: 'dh',
+    REMOTE_CONTROL: 'oc',
+    SPEECH_RECOGNITION: 'asr'
+};
+
+// 存储WebSocket连接实例
+let ocConnection = null;
+let dhConnection = null;
+let asrConnection = null;
 
 // 全局拖动状态变量
 window.isDragging = false;
@@ -65,7 +80,12 @@ document.addEventListener('DOMContentLoaded', function() {
     let antiAliasingStrength = 0; // 抗锯齿强度，建议 0.1-1.0 之间，推荐关闭
     let useGreenScreen = false;
     let inputBgColorHex = false;
-    let dhPreviousSizeAndPosition = null;
+    let dhPreviousSizeAndPosition = {
+        previousWidth: 0,
+        previousHeight: 0,
+        previousLeft: 0,
+        previousTop: 0
+    };
 
     // let audioDelay = 0; // 音频延迟，不成熟，取消使用
 
@@ -114,17 +134,6 @@ document.addEventListener('DOMContentLoaded', function() {
     let isDraggingBg = false;
     let offsetX, offsetY;
 
-    //#endregion 变量定义结束
-    //#region 音乐板块变量定义
-    let playlist = [];
-    let currentTrackIndex = -1;
-    let isPlaying = false;
-    let loopCounter = 0;
-    let loopTimerId = null;
-    let selectedItemIndex = -1; // 新增：当前选中的项目索引
-
-    // let lastUploadedUrl = null;
-
     // 背景缩放相关变量
     let originalWidth = 0;
     let originalHeight = 0;
@@ -151,10 +160,26 @@ document.addEventListener('DOMContentLoaded', function() {
     let nbLivePath = null;
 
     // 对话框相关变量
+    let chatModalResetStyle = null;
+    let chatModalOpacity = 0.95;
+    let containerOpacity = 0.95;
+    let messageOpacity = 0.95;
+    // 存储原始RGB颜色值
+    let originalModalRGB = '255, 255, 255';
+    let originalHeaderRGB = '74, 144, 226';
+    let originalContainerRGB = '255, 255, 255';
+    let originalSystemMessageRGB = '240, 240, 240';
+    let originalUserMessageRGB = '74, 144, 226';
     let chatModalOffset = {
         x: 0,
         y: 0
     };
+    let chatModalSize = {
+        width: 0,
+        height: 0
+    };
+
+    let fontSize = 0;
 
     // element 元素打包
     let dhOffsetElements = {
@@ -175,6 +200,18 @@ document.addEventListener('DOMContentLoaded', function() {
         ...dhOffsetElements,
         ...dhSizeElements
     };
+
+    //#endregion 变量定义结束
+    //#region 音乐板块变量定义
+    let playlist = [];
+    let currentTrackIndex = -1;
+    let isPlaying = false;
+    let loopCounter = 0;
+    let loopTimerId = null;
+    let selectedItemIndex = -1; // 新增：当前选中的项目索引
+
+    // let lastUploadedUrl = null;
+
     
     //#endregion 变量定义结束
     
@@ -410,7 +447,13 @@ document.addEventListener('DOMContentLoaded', function() {
         
         getDHPersonaText();
 
-        websocket.connectOCServer();
+        // 连接OC服务器
+        try {
+            await connectOCServer();
+        } catch (error) {
+            console.error('连接OC服务器失败:', error);
+            showToast('连接OC服务器失败: ' + error.message, 'error');
+        }
     }
 
     async function negotiate() {
@@ -453,43 +496,8 @@ document.addEventListener('DOMContentLoaded', function() {
         // 关闭WebRTC连接
         webrtc.closeConnection(pc, els.videoElement, els.audioElement);
 
-        // // 关闭WebRTC连接
-        // if (pc) {
-        //     // 首先关闭所有接收器
-        //     if (pc.getReceivers) {
-        //         pc.getReceivers().forEach(receiver => {
-        //             if (receiver.track) {
-        //                 receiver.track.stop();
-        //             }
-        //         });
-        //     }
-            
-        //     // 关闭连接
-        //     console.log('正在关闭WebRTC连接...');
-        //     try {
-        //         pc.close();
-        //         console.log('WebRTC连接已关闭');
-        //         pc = null;
-        //         window.pc = null;
-        //     } catch (e) {
-        //         console.error('关闭WebRTC连接时出错:', e);
-        //     }
-        // }
-
-        // 重置相关变量
-        videoRatioWidth = null;
-        videoRatioHeight = null;
-        isFirstFrame = true;
-        
-        // 使用cleanupResources函数关闭连接和清理资源
-        // 不保存会话数据，因为这是用户主动停止
-        cleanupDHConnectResources({ saveSessionData: false });
-
         try {
-            // 断开WebSocket连接
-            if (typeof disconnectOCServer === 'function') {
-                disconnectOCServer();
-            }
+            disconnectAllConnections();
         } catch (error) {
             console.error('断开WebSocket时出错:', error);
         }
@@ -634,6 +642,115 @@ document.addEventListener('DOMContentLoaded', function() {
         animationFrameId = requestAnimationFrame(drawFrame);
     }
 
+    async function connectDigitalHuman() {
+        if (!els.sessionId) {
+            console.error('缺少sessionId,无法创建数字人连接');
+            return;
+        }
+    
+        try {
+            if (!dhConnection) {
+                dhConnection = createConnection(CONNECTION_TYPES.DIGITAL_HUMAN, {
+                    debug: true,
+                    onConnected: (data) => {
+                        console.log('数字人连接成功:', data);
+                    },
+                    onDisconnected: (data) => {
+                        console.log('数字人连接断开:', data);
+                    },
+                    onError: (error) => {
+                        console.error('数字人连接错误:', error);
+                    },
+                    onMessage: (data) => {
+                        console.log('收到数字人消息:', data);
+                    }
+                });
+            }
+    
+            const url = `${window.wsProtocol}://${window.host}/ws_ai?sessionid=${els.sessionId}`;
+            await dhConnection.connect(url);
+        } catch (error) {
+            console.error('创建数字人连接失败:', error);
+            throw error;
+        }
+    }
+
+    // 创建远程控制WebSocket连接
+    async function connectOCServer() {
+        try {
+            if (!ocConnection) {
+                ocConnection = createConnection(CONNECTION_TYPES.REMOTE_CONTROL, {
+                    debug: true,
+                    onConnecting: (data) => {
+                        console.log('远程控制连接中:', data);
+                        updateOCStatusHTML('<span style="color: #2ec4b6;">正在连接远程控制服务器...</span>');
+                    },
+                    onConnected: (data) => {
+                        console.log('远程控制连接成功:', data);
+                        updateOCStatusHTML('<span style="color: green;">远程控制连接成功...</span>');
+                    },
+                    onDisconnected: (data) => {
+                        console.log('远程控制连接断开:', data);
+                        updateOCStatusHTML('<span style="color: red;">远程控制连接断开...</span>');
+                    },
+                    onError: (error) => {
+                        console.error('远程控制连接错误:', error);
+                        updateOCStatusHTML('<span style="color: red;">远程控制连接错误...</span>');
+                    },
+                    onMessage: (data) => {
+                        console.log('收到远程控制消息:', data);
+                        updateOCStatusHTML(`<span style="color: blue;">收到远控消息: ${data.data.message}</span>`);
+                    }
+                });
+            }
+
+            const url = `${window.wsProtocol}://${window.ocHost}/ws/client`;
+            await ocConnection.connect(url);
+    } catch (error) {
+        console.error('创建远程控制连接失败:', error);
+        updateOCStatusHTML('<span style="color: red;">创建远程控制连接失败...</span>');
+            throw error;
+        }
+    }
+
+    // 创建ASR WebSocket连接
+    async function connectASRServer() {
+        try {
+            if (!asrConnection) {
+                asrConnection = createConnection(CONNECTION_TYPES.SPEECH_RECOGNITION, {
+                    debug: true,
+                    onConnecting: (data) => {
+                        console.log('ASR连接中:', data);
+                        updateASRStatusHTML('<span style="color: #2ec4b6;">正在连接ASR服务器...</span>');
+                    },
+                    onConnected: (data) => {
+                        console.log('ASR连接成功:', data);
+                        updateASRStatusHTML('<span style="color: green;">ASR连接成功...</span>');
+                    },
+                    onDisconnected: (data) => {
+                        console.log('ASR连接断开:', data);
+                        updateASRStatusHTML('<span style="color: red;">ASR连接断开...</span>');
+                    },
+                    onError: (error) => {
+                        console.error('ASR连接错误:', error);
+                        updateASRStatusHTML('<span style="color: red;">ASR连接错误...</span>');
+                    },
+                    onMessage: (data) => {
+                        console.log('收到ASR消息:', data);
+                        updateASRStatusHTML('<span style="color: blue;">收到ASR消息...</span>');
+                    }
+                });
+            }
+
+            const url = `wss://${window.asrHost}/ws/client`;
+            await asrConnection.connect(url);
+        } catch (error) {
+            console.error('创建ASR连接失败:', error);
+            updateASRStatusHTML('<span style="color: red;">创建ASR连接失败...</span>');
+            throw error;
+        }
+    }
+
     // 资源清理函数，在页面卸载前执行
     function cleanupDHConnectResources(options = {}) {
         console.log('执行资源清理...');
@@ -690,6 +807,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function clearNbLivePath() {
         els.nbLivePathInput.value = '';
     }
+
 
     // 处理消息发送逻辑
     async function handleMessageSend() {
@@ -1292,10 +1410,9 @@ document.addEventListener('DOMContentLoaded', function() {
      * @param {HTMLElement} changeOffsetElement.yOffsetSlider - Y轴偏移滑块元素
      * @param {HTMLElement} changeOffsetElement.xOffsetInput - X轴偏移输入框元素
      * @param {HTMLElement} changeOffsetElement.yOffsetInput - Y轴偏移输入框元素
-     * @param {boolean} useMargin - 是否使用margin来定位元素，默认为false(使用left/top)
      * @returns {Function} 清理函数，用于移除事件监听器
      */
-    function addDraggingEventHandle(element, dragHandle, offsets, checkBoundary = true, draggableClass = 'draggable', draggingClass = 'dragging', isDraggableFn = () => true, changeOffsetElement, useMargin = false) {
+    function addDraggingEventHandle(element, dragHandle, offsets, checkBoundary = true, draggableClass = 'draggable', draggingClass = 'dragging', isDraggableFn = () => true, changeOffsetElement) {
         // 检查输入参数
         if (!element) {
             console.error("拖动处理函数缺少必要参数");
@@ -1366,79 +1483,46 @@ document.addEventListener('DOMContentLoaded', function() {
                 dragHandle.classList.add(draggingClass);
             }
             
-            // 计算鼠标点击位置与拖动把手左上角的偏移
-            const rect = dragHandle.getBoundingClientRect();
+            // 获取元素当前位置
+            const elementRect = element.getBoundingClientRect();
             
-            // 获取当前位置，考虑是使用margin还是left/top
-            if (useMargin) {
-                const computedStyle = window.getComputedStyle(element);
-                const currentMarginLeft = parseInt(computedStyle.marginLeft) || 0;
-                const currentMarginTop = parseInt(computedStyle.marginTop) || 0;
-                offsets.x = e.clientX - rect.left + currentMarginLeft;
-                offsets.y = e.clientY - rect.top + currentMarginTop;
-            } else {
-            offsets.x = e.clientX - rect.left;
-            offsets.y = e.clientY - rect.top;
-            }
+            // 计算鼠标点击位置与元素当前位置的差值
+            offsets.x = e.clientX - elementRect.left;
+            offsets.y = e.clientY - elementRect.top;
             
             // 防止拖动时选择其他元素
             e.preventDefault();
         };
         
-        // 鼠标移动事件处理
         const handleMouseMove = function(e) {
-            // 只有当前拖动实例是活动的才处理移动
             if (window.isDragging && window.activeDragInstanceId === dragInstanceId) {
                 if (!dragRequestId) {
                     dragRequestId = requestAnimationFrame(() => {
-                        // 获取窗口尺寸
-                        const windowWidth = window.innerWidth;
-                        const windowHeight = window.innerHeight;
+                        // 直接计算新位置，不需要额外的偏移计算
+                        let left = e.clientX - offsets.x;
+                        let top = e.clientY - offsets.y;
                         
-                        // 获取元素主体尺寸（用于边界检查）
-                        const elementRect = element.getBoundingClientRect();
-                        const elementWidth = elementRect.width;
-                        const elementHeight = elementRect.height;
-                        
-                        // 获取拖动把手相对于元素主体的位置差异
-                        const handleRect = dragHandle.getBoundingClientRect();
-                        const handleOffsetLeft = handleRect.left - elementRect.left;
-                        const handleOffsetTop = handleRect.top - elementRect.top;
-                        
-                        // 计算新位置（考虑把手和主体的相对位置）
-                        let left = e.clientX - offsets.x - handleOffsetLeft;
-                        let top = e.clientY - offsets.y - handleOffsetTop;
-                        
-                        // 如果需要边界检查（针对整个元素主体）
+                        // 如果需要边界检查
                         if (checkBoundary) {
-                            // 左边界检查
-                            left = Math.max(left, 0);
-                            // 右边界检查 (确保元素完全在屏幕内)
-                            left = Math.min(left, windowWidth - elementWidth);
-                            // 上边界检查
-                            top = Math.max(top, 0);
-                            // 下边界检查 (确保元素完全在屏幕内)
-                            top = Math.min(top, windowHeight - elementHeight);
+                            const windowWidth = window.innerWidth;
+                            const windowHeight = window.innerHeight;
+                            const elementRect = element.getBoundingClientRect();
+                            
+                            // 边界检查
+                            left = Math.max(0, Math.min(left, windowWidth - elementRect.width));
+                            top = Math.max(0, Math.min(top, windowHeight - elementRect.height));
                         }
                         
-                        // 根据useMargin参数决定使用哪种方式设置位置
-                        if (useMargin) {
-                            // 使用margin来定位
-                            element.style.marginLeft = `${left}px`;
-                            element.style.marginTop = `${top}px`;
-                        } else {
-                            // 使用left/top来定位
-                            element.style.left = `${left}px`;
-                            element.style.top = `${top}px`;
-                        }
+                        // 设置新位置
+                        element.style.left = `${left}px`;
+                        element.style.top = `${top}px`;
                         
-                        e.stopPropagation(); // 阻止事件冒泡
-
                         // 更新滑块元素值和输入框值
                         if (changeOffsetElement) {
                             updateSliderAndInput(changeOffsetElement.xOffsetSlider, changeOffsetElement.xOffsetInput, left);
                             updateSliderAndInput(changeOffsetElement.yOffsetSlider, changeOffsetElement.yOffsetInput, top);
                         }
+                        
                         dragRequestId = null;
                     });
                 }
@@ -1454,12 +1538,15 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // 触摸事件处理函数保持类似逻辑，不再重复
         const handleTouchStart = function(e) {
-            if (typeof isDraggableFn === 'function' && !isDraggableFn()) return; // 阻止拖动
+            // if (typeof isDraggableFn === 'function' && !isDraggableFn()) return; // 阻止拖动
             if (e.touches.length === 1) {
                 // 设置全局拖动状态和当前活动拖动实例
                 window.isDragging = true;
                 window.activeDragInstanceId = dragInstanceId;
                 
+                originalTransition = element.style.transition;
+                element.style.transition = 'none';
+
                 // 添加拖动状态类到把手
                 if (draggingClass) {
                     if (draggableClass) dragHandle.classList.remove(draggableClass);
@@ -1470,21 +1557,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 const touch = e.touches[0];
                 const rect = dragHandle.getBoundingClientRect();
                 
-                // 根据useMargin参数获取当前位置
-                if (useMargin) {
-                    // 对于使用margin的元素，需要从计算样式中获取当前margin值
-                    const computedStyle = window.getComputedStyle(element);
-                    const currentMarginLeft = parseInt(computedStyle.marginLeft) || 0;
-                    const currentMarginTop = parseInt(computedStyle.marginTop) || 0;
-                    
-                    // 计算点击位置相对于元素左上角加上当前margin的偏移
-                    offsets.x = touch.clientX - rect.left + currentMarginLeft;
-                    offsets.y = touch.clientY - rect.top + currentMarginTop;
-                } else {
-                    // 对于使用left/top的元素，直接计算点击位置相对于元素左上角的偏移
+                // 对于使用left/top的元素，直接计算点击位置相对于元素左上角的偏移
                 offsets.x = touch.clientX - rect.left;
                 offsets.y = touch.clientY - rect.top;
-                }
                 
                 // 防止触摸时的页面滚动
                 e.preventDefault();
@@ -1528,16 +1603,9 @@ document.addEventListener('DOMContentLoaded', function() {
                             top = Math.min(top, windowHeight - elementHeight);
                         }
                         
-                        // 根据useMargin参数决定使用哪种方式设置位置
-                        if (useMargin) {
-                            // 使用margin来定位
-                            element.style.marginLeft = `${left}px`;
-                            element.style.marginTop = `${top}px`;
-                        } else {
-                            // 使用left/top来定位
-                            element.style.left = `${left}px`;
-                            element.style.top = `${top}px`;
-                        }
+                        // 使用left/top来定位
+                        element.style.left = `${left}px`;
+                        element.style.top = `${top}px`;
                         
                         // 更新滑块元素值和输入框值
                         if (changeOffsetElement) {
@@ -1580,6 +1648,309 @@ document.addEventListener('DOMContentLoaded', function() {
         };
     }
 
+    // 添加拖动事件处理
+    /**
+     * @param element: 需要添加拖动事件的元素
+     * @param offsets: 偏移量
+     * @param size: 尺寸
+     * @param isResize: 是否需要缩放
+     * @param changeOffsetElement: 需要更新偏移量的元素
+     */
+    function addResizeEventHandle(element, offsets, size, isResize = () => true, changeOffsetElement, handleSize = 20,  disableElementsWhileResizing = []) {
+        const isResizeFn = typeof isResize === 'function' ? isResize : () => isResize;
+    
+        if (!element || !offsets || !size) {
+            console.error("缺少必要参数");
+            return false;
+        }
+    
+        // 定义8个方向的拖动手柄
+        const directions = [
+            'n', 's', 'e', 'w',  // 上下左右
+            'nw', 'ne', 'sw', 'se'  // 四个角
+        ];
+    
+        // 创建拖动手柄的样式
+        const handleStyle = {
+            position: 'absolute',
+            width: `${handleSize}px`,
+            height: `${handleSize}px`,
+            backgroundColor: 'transparent',
+            zIndex: 1000
+        };
+    
+        // 定义每个方向手柄的特定样式
+        const directionStyles = {
+            n: { 
+                top: `-${handleSize/2}px`, 
+                left: '50%', 
+                transform: 'translateX(-50%)', 
+                cursor: 'n-resize', 
+                height: `${handleSize}px`, 
+                width: '100%' 
+            },
+            s: { 
+                bottom: `-${handleSize/2}px`, 
+                left: '50%', 
+                transform: 'translateX(-50%)', 
+                cursor: 's-resize', 
+                height: `${handleSize}px`, 
+                width: '100%' 
+            },
+            e: { 
+                right: `-${handleSize/2}px`, 
+                top: '50%', 
+                transform: 'translateY(-50%)', 
+                cursor: 'e-resize', 
+                width: `${handleSize}px`, 
+                height: '100%' 
+            },
+            w: { 
+                left: `-${handleSize/2}px`, 
+                top: '50%', 
+                transform: 'translateY(-50%)', 
+                cursor: 'w-resize', 
+                width: `${handleSize}px`, 
+                height: '100%' 
+            },
+            nw: { 
+                top: `-${handleSize/2}px`, 
+                left: `-${handleSize/2}px`, 
+                cursor: 'nw-resize',
+                width: `${handleSize}px`,
+                height: `${handleSize}px`
+            },
+            ne: { 
+                top: `-${handleSize/2}px`, 
+                right: `-${handleSize/2}px`, 
+                cursor: 'ne-resize',
+                width: `${handleSize}px`,
+                height: `${handleSize}px`
+            },
+            sw: { 
+                bottom: `-${handleSize/2}px`, 
+                left: `-${handleSize/2}px`, 
+                cursor: 'sw-resize',
+                width: `${handleSize}px`,
+                height: `${handleSize}px`
+            },
+            se: { 
+                bottom: `-${handleSize/2}px`, 
+                right: `-${handleSize/2}px`, 
+                cursor: 'se-resize',
+                width: `${handleSize}px`,
+                height: `${handleSize}px`
+            }
+        };
+    
+        // 创建并添加拖动手柄
+        const handles = {};
+        directions.forEach(dir => {
+            const handle = document.createElement('div');
+            Object.assign(handle.style, handleStyle, directionStyles[dir]);
+            handle.className = `resize-handle resize-handle-${dir}`;
+            element.appendChild(handle);
+            handles[dir] = handle;
+        });
+    
+        // 最小尺寸限制
+        const minWidth = 305;
+        const minHeight = 240;
+    
+        // 拖动状态
+        let isDragging = false;
+        let currentHandle = null;
+        let startX = 0;
+        let startY = 0;
+        let startWidth = 0;
+        let startHeight = 0;
+        let startLeft = 0;
+        let startTop = 0;
+        let originalTransition = '';
+    
+        // 修改禁用/启用事件的辅助函数
+        function disableElements() {
+            if (!Array.isArray(disableElementsWhileResizing)) {
+                return;
+            }
+            
+            disableElementsWhileResizing.forEach(el => {
+                if (el && el instanceof HTMLElement) {
+                    // 保存原始样式
+                    el._originalStyles = {
+                        pointerEvents: el.style.pointerEvents,
+                        userSelect: el.style.userSelect,
+                        cursor: el.style.cursor
+                    };
+                    
+                    // 应用禁用样式
+                    el.style.pointerEvents = 'none';
+                    el.style.userSelect = 'none';
+                    el.style.cursor = 'not-allowed';
+                }
+            });
+        }
+
+        function enableElements() {
+            if (!Array.isArray(disableElementsWhileResizing)) {
+                return;
+            }
+            
+            disableElementsWhileResizing.forEach(el => {
+                if (el && el instanceof HTMLElement && el._originalStyles) {
+                    // 恢复原始样式
+                    el.style.pointerEvents = el._originalStyles.pointerEvents;
+                    el.style.userSelect = el._originalStyles.userSelect;
+                    el.style.cursor = el._originalStyles.cursor;
+                    
+                    // 清除临时存储的数据
+                    delete el._originalStyles;
+                }
+            });
+        }
+
+
+        // 处理鼠标按下事件
+        function handleMouseDown(e, direction) {
+            if (!isResizeFn()) return;
+            
+            e.preventDefault();
+            e.stopPropagation();
+        
+            isDragging = true;
+            currentHandle = direction;
+        
+            // 保存并禁用 transition
+            originalTransition = element.style.transition;
+            element.style.transition = 'none';
+    
+            // 禁用指定元素的事件
+            disableElements();
+        
+            // 记录初始状态
+            startX = e.clientX;
+            startY = e.clientY;
+            const rect = element.getBoundingClientRect();
+            startWidth = rect.width;
+            startHeight = rect.height;
+            startLeft = rect.left;
+            startTop = rect.top;
+        
+            // 添加临时事件监听器
+            document.addEventListener('mousemove', handleMouseMove);
+            document.addEventListener('mouseup', handleMouseUp);
+        }
+    
+        // 处理鼠标移动事件
+        function handleMouseMove(e) {
+            if (!isDragging) return;
+
+            e.preventDefault();
+            // 在请求动画帧之前保存当前手柄的方向
+            const handleDirection = currentHandle;
+            if (!handleDirection) return;
+
+            requestAnimationFrame(() => {
+                // 如果在动画帧执行前已经停止拖动，则不执行更新
+                if (!isDragging) return;
+
+                const dx = e.clientX - startX;
+                const dy = e.clientY - startY;
+                
+                let newWidth = startWidth;
+                let newHeight = startHeight;
+                let newLeft = startLeft;
+                let newTop = startTop;
+
+                // 使用保存的handleDirection而不是currentHandle
+                if (handleDirection.includes('e')) {
+                    newWidth = Math.max(minWidth, startWidth + dx);
+                }
+                if (handleDirection.includes('w')) {
+                    newWidth = Math.max(minWidth, startWidth - dx);
+                    if (newWidth !== startWidth - dx) {
+                        newLeft = startLeft + (startWidth - newWidth);
+                    } else {
+                        newLeft = startLeft + dx;
+                    }
+                }
+                if (handleDirection.includes('s')) {
+                    newHeight = Math.max(minHeight, startHeight + dy);
+                }
+                if (handleDirection.includes('n')) {
+                    newHeight = Math.max(minHeight, startHeight - dy);
+                    if (newHeight !== startHeight - dy) {
+                        newTop = startTop + (startHeight - newHeight);
+                    } else {
+                        newTop = startTop + dy;
+                    }
+                }
+
+                // 更新元素尺寸和位置
+                element.style.width = `${newWidth}px`;
+                element.style.height = `${newHeight}px`;
+                element.style.left = `${newLeft}px`;
+                element.style.top = `${newTop}px`;
+
+                // 更新offsets和size对象
+                if (offsets) {
+                    offsets.x = newLeft;
+                    offsets.y = newTop;
+                }
+                if (size) {
+                    size.width = newWidth;
+                    size.height = newHeight;
+                }
+
+                // 更新关联的控制元素
+                if (changeOffsetElement) {
+                    if (changeOffsetElement.xOffsetSlider && changeOffsetElement.xOffsetInput) {
+                        updateSliderAndInput(changeOffsetElement.xOffsetSlider, changeOffsetElement.xOffsetInput, newLeft);
+                    }
+                    if (changeOffsetElement.yOffsetSlider && changeOffsetElement.yOffsetInput) {
+                        updateSliderAndInput(changeOffsetElement.yOffsetSlider, changeOffsetElement.yOffsetInput, newTop);
+                    }
+                    if (changeOffsetElement.widthSlider && changeOffsetElement.widthInput) {
+                        updateSliderAndInput(changeOffsetElement.widthSlider, changeOffsetElement.widthInput, newWidth);
+                    }
+                    if (changeOffsetElement.heightSlider && changeOffsetElement.heightInput) {
+                        updateSliderAndInput(changeOffsetElement.heightSlider, changeOffsetElement.heightInput, newHeight);
+                    }
+                }
+            });
+        }
+    
+        // 处理鼠标松开事件
+        function handleMouseUp() {
+            if (isDragging) {
+                // 恢复原始 transition
+                element.style.transition = originalTransition;
+                
+                // 重新启用指定元素的事件
+                enableElements();
+                
+                isDragging = false;
+                currentHandle = null;
+                document.removeEventListener('mousemove', handleMouseMove);
+                document.removeEventListener('mouseup', handleMouseUp);
+            }
+        }
+    
+        // 为每个手柄添加事件监听器
+        Object.entries(handles).forEach(([direction, handle]) => {
+            handle.addEventListener('mousedown', (e) => handleMouseDown(e, direction));
+        });
+    
+        // 返回清理函数
+        return function cleanup() {
+            // 移除所有手柄
+            Object.values(handles).forEach(handle => {
+                handle.removeEventListener('mousedown', handleMouseDown);
+                element.removeChild(handle);
+            });
+        };
+    }
+
     function eventDHWheelHandle(e, element, scaleFactorSpeed = 0.1, isDraggable) {
         // 检查输入参数
         if (!element) {
@@ -1602,34 +1973,34 @@ document.addEventListener('DOMContentLoaded', function() {
             
             // 计算新尺寸
             let newWidth, newHeight;
-            if (e.deltaY < 0) { // 滚轮向上滚动 - 放大
+            if (e.deltaY < 0) { // 放大 - 滚轮向上或触摸扩大
                 newWidth = Math.round(currentWidth * (1 + scaleFactor));
-            } else { // 滚轮向下滚动 - 缩小
+            } else { // 缩小 - 滚轮向下或触摸收缩
                 newWidth = Math.round(currentWidth * (1 - scaleFactor));
             }
             
             // 计算高度 - 根据比例锁定状态
             if (isRatioLocked && aspectRatio) {
-                    // 使用原始比例
-                    newHeight = Math.round(newWidth / aspectRatio);
+                // 使用原始比例
+                newHeight = Math.round(newWidth / aspectRatio);
             } else if (customRatioLocked && customAspectRatio) {
-                    // 使用自定义比例
-                    newHeight = Math.round(newWidth / customAspectRatio);
-                } else {
-                    // 未锁定比例但仍保持当前比例进行缩放
+                // 使用自定义比例
+                newHeight = Math.round(newWidth / customAspectRatio);
+            } else {
+                // 未锁定比例但仍保持当前比例进行缩放
                 const currentRatio = currentHeight > 0 ? currentWidth / currentHeight : (aspectRatio || 16/9);
                 newHeight = Math.round(newWidth / (isFinite(currentRatio) ? currentRatio : (aspectRatio || 16/9)));
             }
             
-            // 使用 setupCanvasSize 方法来设置新尺寸，并保持中心点不变
+            // 使用setupCanvasSize方法来设置新尺寸，并保持中心点不变
             setupCanvasSize(
                 newWidth,            // 新宽度
                 newHeight,           // 新高度
-                true,                // 强制更新
-                true,                // 限制最大尺寸
+                true,               // 强制更新
+                true,               // 限制最大尺寸
                 maxCanvasResolution, // 最大高度限制
-                'center',            // 锚点: 中心点
-                null                 // 不使用额外动画，依靠滚轮事件自然产生的动画效果
+                'center',           // 锚点: 中心点
+                null                // 不使用额外动画
             );
         }
     }
@@ -1689,28 +2060,6 @@ document.addEventListener('DOMContentLoaded', function() {
             uiHideTimer = setTimeout(hideUIElements, useBehindUiTime);
         }
     }
-    //#endregion
-
-    // 数字人基础板块初始化方法
-    function initializeDHModules() {
-        initializeDHVariables();
-        addSystemEventListener();
-        initializeUI();
-    }
-
-    function initializeDHVariables() {
-        console.log("数字人变量初始化");
-        // 变量初始化逻辑
-        canvas = els.canvas;
-        // gl = canvas.getContext('2d');
-        videoElement = els.videoElement;
-        messageText = els.messageInput.value;
-        messageInterrupt = els.interruptToggle.checked;
-        messageType = els.messageTypeSelect.value;
-        useBehindUi = els.uiAutoHideSwitch.checked;
-        useBehindUiTime = parseInt(els.uiAutoHideDelay.value);
-    }
-
     // 显示提示弹窗
     function showToast(message, type = 'success', duration = 3000) {
         els.toastMessage.textContent = message;
@@ -1744,6 +2093,149 @@ document.addEventListener('DOMContentLoaded', function() {
             }, 300);
         }, duration);
     }
+
+    // 更新OC状态HTML
+    function updateOCStatusHTML(html) {
+        els.statusElement.innerHTML = html;
+    }
+
+    // 更新ASR状态HTML
+    function updateASRStatusHTML(html) {
+        els.asrStatusElement.innerHTML = html;
+    }
+
+    // 应用主题，待整理
+    // 注意这里直接用onclick事件绑定，而不是addEventListener
+    function applyTheme(theme) {
+        const opacity = els.modalOpacitySlider.value;
+        let systemBg, systemColor, userBg, userColor;
+        
+        let aiAvatarSvg;
+        let aiAvatars;
+
+        switch(theme) {
+            case 'light':
+                els.chatModal.style.backgroundColor = `rgba(255, 255, 255, ${opacity})`;
+                els.chatModalheader.style.backgroundColor = `rgba(74, 144, 226, ${opacity})`;
+                els.chatModalheader.style.color = '#fff';
+                els.chatContainer.style.color = '#333';
+                systemBg = 'rgba(240, 240, 240, 0.9)';
+                systemColor = '#333';
+                userBg = 'rgba(74, 144, 226, 0.9)';
+                userColor = '#fff';
+                break;
+            case 'dark':
+                els.chatModal.style.backgroundColor = `rgba(33, 37, 41, ${opacity})`;
+                els.chatModalheader.style.backgroundColor = `rgba(13, 17, 21, ${opacity})`;
+                els.chatModalheader.style.color = '#fff';
+                els.chatContainer.style.color = '#fff';
+                systemBg = 'rgba(52, 58, 64, 0.9)';
+                systemColor = '#fff';
+                userBg = 'rgba(74, 144, 226, 0.9)';
+                userColor = '#fff';
+                break;
+            case 'blue':
+                els.chatModal.style.backgroundColor = `rgba(224, 247, 250, ${opacity})`;
+                els.chatModalheader.style.backgroundColor = `rgba(74, 144, 226, ${opacity})`;
+                els.chatModalheader.style.color = '#fff';
+                els.chatContainer.style.color = '#333';
+                systemBg = 'rgba(240, 248, 255, 0.9)';
+                systemColor = '#333';
+                userBg = 'rgba(74, 144, 226, 0.9)';
+                userColor = '#fff';
+                // 创建新的 SVG URL，使用当前主题颜色
+                aiAvatarSvg = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='rgba(74, 144, 226, 0.9)'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E`;
+
+                // 更新所有 AI 头像
+                aiAvatars = document.querySelectorAll('.chat-item:not(.user) .avatar');
+                aiAvatars.forEach(avatar => {
+                    avatar.src = aiAvatarSvg;
+                });
+                break;
+            case 'green':
+                els.chatModal.style.backgroundColor = `rgba(232, 245, 233, ${opacity})`;
+                els.chatModalheader.style.backgroundColor = `rgba(76, 175, 80, ${opacity})`;
+                els.chatModalheader.style.color = '#fff';
+                els.chatContainer.style.color = '#333';
+                systemBg = 'rgba(240, 248, 240, 0.9)';
+                systemColor = '#333';
+                userBg = 'rgba(76, 175, 80, 0.9)';
+                userColor = '#fff';
+                // 创建新的 SVG URL，使用当前主题颜色
+                aiAvatarSvg = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='rgba(76, 175, 80, 0.9)'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E`;
+
+                // 更新所有 AI 头像
+                aiAvatars = document.querySelectorAll('.chat-item:not(.user) .avatar');
+                aiAvatars.forEach(avatar => {
+                    avatar.src = aiAvatarSvg;
+                });
+                break;
+            case 'reset':
+                els.chatModal.style.cssText = '';
+                els.chatModal.className = 'chat-modal';
+                els.chatModal.style.position = 'absolute';
+                els.chatModal.style.left = '80px';
+                els.chatModal.style.top = '80px';
+                // 保持显示对话框
+                els.chatModal.style.display = 'flex';
+                els.chatModalheader.style.cssText = '';
+                els.chatContainer.style.color = '';
+                systemBg = 'rgba(240, 240, 240, 0.9)';
+                systemColor = '#333';
+                userBg = 'rgba(74, 144, 226, 0.9)';
+                userColor = '#fff';
+                // 让 chatModal 显示
+                // 创建新的 SVG URL，使用当前主题颜色
+                aiAvatarSvg = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='rgba(74, 144, 226, 0.9)'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E`;
+
+                // 更新所有 AI 头像
+                aiAvatars = document.querySelectorAll('.chat-item:not(.user) .avatar');
+                aiAvatars.forEach(avatar => {
+                    avatar.src = aiAvatarSvg;
+                });
+
+                chatModalOpacity = updateSliderAndInput(els.chatModalOpacitySlider, els.chatModalOpacityValue, 1);
+                break;
+        }
+
+        // 更新所有现有消息的样式
+        const systemMessages = document.querySelectorAll('.chat-item:not(.user) .chat-message');
+        const userMessages = document.querySelectorAll('.chat-item.user .chat-message');
+        
+        systemMessages.forEach(msg => {
+            msg.style.backgroundColor = systemBg;
+            msg.style.color = systemColor;
+        });
+        
+        userMessages.forEach(msg => {
+            msg.style.backgroundColor = userBg;
+            msg.style.color = userColor;
+        });
+    }
+
+    //#endregion
+
+    // 数字人基础板块初始化方法
+    function initializeDHModules() {
+        initializeDHVariables();
+        addSystemEventListener();
+        initializeUI();
+    }
+
+    function initializeDHVariables() {
+        console.log("数字人变量初始化");
+        // 变量初始化逻辑
+        canvas = els.canvas;
+        // gl = canvas.getContext('2d');
+        videoElement = els.videoElement;
+        messageText = els.messageInput.value;
+        messageInterrupt = els.interruptToggle.checked;
+        messageType = els.messageTypeSelect.value;
+        useBehindUi = els.uiAutoHideSwitch.checked;
+        useBehindUiTime = parseInt(els.uiAutoHideDelay.value);
+        chatModalResetStyle = els.chatModal.style.cssText;
+    }
+
 
     // 数字人基础板块控件事件绑定方法
     function addSystemEventListener() {
@@ -1890,6 +2382,8 @@ document.addEventListener('DOMContentLoaded', function() {
         
         addDraggingEventHandle(els.chatModal, els.chatModalHeader, chatModalOffset, true, 'draggable', 'dragging');
         
+        addResizeEventHandle(els.chatModal, chatModalOffset, chatModalSize, true, null, 20, [els.chatModalHeader]);
+
         // 添加滚轮事件监听，并拿到清除方法
         const clearWheelEvent = document.addEventListener('wheel', (e) => eventDHWheelHandle(e, els.canvas, 0.1, isSpacePressed));
 
@@ -1957,7 +2451,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // 获取动画后的位置
         });
         els.positionCenterMiddle.addEventListener('click', function() {
-            // positionElement(els.canvas, dhOffset, dhOffsetElements, 'center', 0, 0, 0.1);
+            // positionModeElement(els.canvas, dhOffset, dhOffsetElements, 'center', 0, 0, 0.1);
             const targetOffset = {
                 x: dhPreviousSizeAndPosition.previousLeft,
                 y: dhPreviousSizeAndPosition.previousTop,
@@ -1969,10 +2463,22 @@ document.addEventListener('DOMContentLoaded', function() {
             dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, null, dhOffset, dhSize, dhOffsetAndSizeElements, 0, 0, 0.1, null, targetSize.width, targetSize.height, targetOffset.x, targetOffset.y);
         });
         els.positionCenterBottom.addEventListener('click', function() {
-            positionElement(els.canvas, dhOffset, dhOffsetElements, 'center-bottom', 0, 0, 0.1);
+            const precisionPosition = positionModeElement(els.canvas, dhOffset, dhOffsetElements, 'center-bottom', 0, 0, 0.1);
+            dhPreviousSizeAndPosition = {
+                previousWidth: precisionPosition.width,
+                previousHeight: precisionPosition.height,
+                previousLeft: precisionPosition.previousLeft,
+                previousTop: precisionPosition.previousTop,
+            }
         });
         els.positionRightBottom.addEventListener('click', function() {
-            positionElement(els.canvas, dhOffset, dhOffsetElements, 'right-bottom', 0, 0, 0.1);
+            positionModeElement(els.canvas, dhOffset, dhOffsetElements, 'right-bottom', 0, 0, 0.1);
+            dhPreviousSizeAndPosition = {
+                previousWidth: precisionPosition.width,
+                previousHeight: precisionPosition.height,
+                previousLeft: precisionPosition.previousLeft,
+                previousTop: precisionPosition.previousTop,
+            }
         });
 
 
@@ -2142,7 +2648,24 @@ document.addEventListener('DOMContentLoaded', function() {
         });
 
         els.showChatModalButton.addEventListener('click', function() {
-            els.chatModal.classList.toggle('show');
+            if (els.chatModal.classList.contains('show')) {
+                els.chatModal.classList.remove('show');
+            } else {
+                els.chatModal.classList.add('show');
+            }
+        });
+
+        els.chatImages.forEach((image) => {
+            image.addEventListener('click', (event) => {
+              const imageSrc = event.target.src;
+              els.imagePreview.src = imageSrc;
+              els.imagePreviewModal.style.display = 'flex';
+            });
+          });
+          
+          // 点击遮罩层关闭预览
+        els.imagePreviewModal.addEventListener('click', () => {
+            els.imagePreviewModal.style.display = 'none';
         });
         // 纯 ui 逻辑部分结束
           
@@ -2152,9 +2675,27 @@ document.addEventListener('DOMContentLoaded', function() {
         // 停止按钮
         els.stopButton.addEventListener('click', stop);
         // 连接WebSocket按钮
-        els.connectWSButton.addEventListener('click', websocket.connectOCServer);
+        els.connectWSButton.addEventListener('click', async () => {
+            try {
+                await connectOCServer();
+                showToast('OC服务器连接成功');
+            } catch (error) {
+                console.error('连接OC服务器失败:', error);
+                showToast('连接OC服务器失败: ' + error.message, 'error');
+            }
+        });
+
         // 断开远控链接按钮
-        els.disconWsButton.addEventListener('click', websocket.disconnectOCServer);
+        els.disconWsButton.addEventListener('click', () => {
+            if (ocConnection) {
+                ocConnection.disconnect('用户手动断开连接');
+                ocConnection = null;
+                showToast('已断开OC服务器连接');
+            } else {
+                showToast('未连接到OC服务器');
+            }
+        });
+
         // 聊天表单提交处理
         // const echoForm = document.getElementById('echo-form');
         // const sendButton = echoForm ? echoForm.querySelector('button[type="button"]') : null;
@@ -2183,6 +2724,200 @@ document.addEventListener('DOMContentLoaded', function() {
         els.nbLivePathInput.addEventListener('input', function() {
             nbLivePath = this.value;
         });
+
+
+        // 主题控制
+        els.themeButtonsBtns.forEach(btn => {
+            btn.addEventListener('click', function() {
+                applyTheme(this.dataset.theme);
+            });
+        });
+        
+         // 字号控制
+        els.fontSizeSlider.addEventListener('input', function() {
+            fontSize = updateSliderAndInput(this, els.fontSizeValue, this.value);
+            els.chatModal.style.fontSize = fontSize + 'px';
+            
+            // 根据字号调整容器大小
+            const scale = fontSize / 14;
+            const newWidth = Math.max(350, 400 * scale);
+            // 让最大高度等于屏幕减去40px
+            const newHeight = Math.max(500, 600 * scale);
+            els.chatModal.style.width = newWidth + 'px';
+            els.chatModal.style.height = newHeight + 'px';
+        });
+
+        els.fontSizeValue.addEventListener('input', function() {
+            fontSize = updateSliderAndInput(els.fontSizeSlider, this, this.value);
+            els.chatModal.style.fontSize = fontSize + 'px';
+            
+            // 根据字号调整容器大小
+            const scale = fontSize / 14;
+            const newWidth = Math.max(350, 400 * scale);
+            // 让最大高度等于屏幕减去40px
+            const newHeight = Math.max(500, 600 * scale);
+            els.chatModal.style.width = newWidth + 'px';
+            els.chatModal.style.height = newHeight + 'px';
+        });
+
+
+        // 字体控制
+        els.fontFamilySelect.addEventListener('change', function() {
+            els.chatModal.style.fontFamily = this.value;
+        });
+
+        let clearChatModalDraggingEventHandle = null;
+        
+        els.hideHeaderCheckbox.addEventListener('change', function() {
+            if (this.checked) {
+                els.chatModalheader.style.display = 'none';
+                clearChatModalDraggingEventHandle = addDraggingEventHandle(els.chatModal, els.chatModal, chatModalOffset, true, 'draggable', 'dragging');
+            } else {
+                els.chatModalheader.style.display = 'block';
+                clearChatModalDraggingEventHandle();
+            }
+        });
+
+        // 透明度控制
+        els.modalOpacitySlider.addEventListener('input', function() {
+            chatModalOpacity = updateSliderAndInput(this, els.modalOpacityValue, this.value);
+            
+            // 更新对话框背景透明度，使用保存的RGB值
+            els.chatModal.style.backgroundColor = `rgba(${originalModalRGB}, ${chatModalOpacity})`;
+            els.chatModalheader.style.backgroundColor = `rgba(${originalHeaderRGB}, ${chatModalOpacity})`;
+
+            // 同步更新容器透明度控件
+            containerOpacity = chatModalOpacity;
+            updateSliderAndInput(els.containerOpacitySlider, els.containerOpacityValue, chatModalOpacity);
+            
+            // 更新容器背景透明度，使用保存的RGB值
+            els.chatContainer.style.color = `rgba(${originalContainerRGB}, ${containerOpacity})`;
+        });
+        
+        els.modalOpacityValue.addEventListener('input', function() {
+            chatModalOpacity = updateSliderAndInput(els.modalOpacitySlider, this, this.value);
+            
+            // 更新对话框背景透明度，使用保存的RGB值
+            els.chatModal.style.backgroundColor = `rgba(${originalModalRGB}, ${chatModalOpacity})`;
+            els.chatModalheader.style.backgroundColor = `rgba(${originalHeaderRGB}, ${chatModalOpacity})`;
+
+            // 同步更新容器透明度控件
+            containerOpacity = chatModalOpacity;
+            updateSliderAndInput(els.containerOpacitySlider, els.containerOpacityValue, chatModalOpacity);
+            
+            // 更新容器背景透明度，使用保存的RGB值
+            els.chatContainer.style.color = `rgba(${originalContainerRGB}, ${containerOpacity})`;
+        });
+        
+        // els.containerOpacitySlider.addEventListener('input', function() {
+        //     containerOpacity = updateSliderAndInput(this, els.containerOpacityValue, this.value);
+            
+        //     // 更新容器背景透明度，使用保存的RGB值
+        //     els.chatContainer.style.color = `rgba(${originalContainerRGB}, ${containerOpacity})`;
+
+        //     // 同步更新对话框透明度控件
+        //     chatModalOpacity = containerOpacity;
+            
+        //     // 更新对话框背景透明度，使用保存的RGB值
+        //     els.chatModal.style.backgroundColor = `rgba(${originalModalRGB}, ${chatModalOpacity})`;
+        //     els.chatModalheader.style.backgroundColor = `rgba(${originalHeaderRGB}, ${chatModalOpacity})`;
+        // });
+        
+        // els.containerOpacityValue.addEventListener('input', function() {
+        //     containerOpacity = updateSliderAndInput(els.containerOpacitySlider, this, this.value);
+            
+        //     // 更新容器背景透明度，使用保存的RGB值
+        //     els.chatContainer.style.color = `rgba(${originalContainerRGB}, ${containerOpacity})`;
+
+        //     // 同步更新对话框透明度控件
+        //     chatModalOpacity = containerOpacity;
+            
+        //     // 更新对话框背景透明度，使用保存的RGB值
+        //     els.chatModal.style.backgroundColor = `rgba(${originalModalRGB}, ${chatModalOpacity})`;
+        //     els.chatModalheader.style.backgroundColor = `rgba(${originalHeaderRGB}, ${chatModalOpacity})`;
+        // });
+
+        els.messageOpacitySlider.addEventListener('input', function() {
+            messageOpacity = updateSliderAndInput(this, els.messageOpacityValue, this.value);
+            
+            // 更新系统消息透明度，使用保存的RGB值
+            const systemMessages = document.querySelectorAll('.chat-item:not(.user) .chat-message');
+            systemMessages.forEach(msg => {
+                msg.style.backgroundColor = `rgba(${originalSystemMessageRGB}, ${messageOpacity})`;
+            });
+            
+            // 更新用户消息透明度，使用保存的RGB值
+            const userMessages = document.querySelectorAll('.chat-item.user .chat-message');
+            userMessages.forEach(msg => {
+                msg.style.backgroundColor = `rgba(${originalUserMessageRGB}, ${messageOpacity})`;
+            });
+        });
+
+        els.messageOpacityValue.addEventListener('input', function() {
+            messageOpacity = updateSliderAndInput(els.messageOpacitySlider, this, this.value);
+            
+            // 更新系统消息透明度，使用保存的RGB值
+            const systemMessages = document.querySelectorAll('.chat-item:not(.user) .chat-message');
+            systemMessages.forEach(msg => {
+                msg.style.backgroundColor = `rgba(${originalSystemMessageRGB}, ${messageOpacity})`;
+            });
+            
+            // 更新用户消息透明度，使用保存的RGB值
+            const userMessages = document.querySelectorAll('.chat-item.user .chat-message');
+            userMessages.forEach(msg => {
+                msg.style.backgroundColor = `rgba(${originalUserMessageRGB}, ${messageOpacity})`;
+            });
+        });
+
+        // 颜色选择器
+        document.addEventListener('click', function(e) {
+            if (e.target.classList.contains('color-btn')) {
+                const color = e.target.dataset.color;
+                const target = e.target.dataset.target;
+
+                if (target === 'modal-bg') {
+                    els.chatModal.style.backgroundColor = color;
+                    // 同时更新header背景，保持相同的透明度
+                    const header = els.chatModal.querySelector('.chat-modal-header');
+                    const colorMatch = color.match(/rgba?\(([^)]+)\)/);
+                    if (colorMatch) {
+                        const opacity = els.modalOpacitySlider.value;
+                        const rgb = colorMatch[1].split(',').slice(0, 3).join(',');
+                        // header使用明显更深的颜色
+                        const headerRgb = rgb.split(',').map((val, i) => {
+                            // 将每个RGB分量减少60，创造更强的对比度
+                            if (i < 3) return Math.max(0, parseInt(val.trim()) - 60);
+                            return val;
+                        }).join(',');
+                        els.chatModalheader.style.backgroundColor = `rgba(${headerRgb}, ${opacity})`;
+                    }
+                } else if (target === 'user-bg') {
+                    const userMessages = document.querySelectorAll('.chat-item.user .chat-message');
+                    userMessages.forEach(msg => msg.style.backgroundColor = color);
+                } else if (target === 'user-color') {
+                    const userMessages = document.querySelectorAll('.chat-item.user .chat-message');
+                    userMessages.forEach(msg => msg.style.color = color);
+                } else if (target === 'system-bg') {
+                    const systemMessages = document.querySelectorAll('.chat-item:not(.user) .chat-message');
+                    systemMessages.forEach(msg => msg.style.backgroundColor = color);
+                } else if (target === 'system-color') {
+                    const systemMessages = document.querySelectorAll('.chat-item:not(.user) .chat-message');
+                    systemMessages.forEach(msg => msg.style.color = color);
+                } else {
+                    // 整体文本颜色 - 只影响聊天内容区域
+                    els.chatContainer.style.color = color;
+                    // 同时更新所有没有自定义颜色的消息
+                    const allMessages = document.querySelectorAll('.chat-message');
+                    allMessages.forEach(msg => {
+                        if (!msg.style.color) {
+                            msg.style.color = color;
+                        }
+                    });
+                }
+            }
+        });
+
+        
     }
 
     function initializeUI() {
@@ -2552,23 +3287,165 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     /**
-     * 定位数字人Canvas，支持平滑动画
-     * @param {string} positionMode - 定位模式: 'left-bottom'(左下), 'right-bottom'(右下), 'center'(居中), 'bottom'(底部居中)
-     * @param {number} offsets.x - X轴偏移量
-     * @param {number} offsets.y - Y轴偏移量
-     * @param {string} changeOffsetElements.xOffsetSlider - X轴偏移滑块
-     * @param {string} changeOffsetElements.yOffsetSlider - Y轴偏移滑块
-     * @param {string} changeOffsetElements.xOffsetValue - X轴偏移值
-     * @param {string} changeOffsetElements.yOffsetValue - Y轴偏移值
-     * @param {number} [marginX=0] - X轴边距(像素)
-     * @param {number} [marginY=0] - Y轴边距(像素)
-     * @param {number|null} [animationSpeed=null] - 动画速度，每帧位置变化的百分比。null或0表示不使用动画（立即移动），如需使用动画请指定大于0的值，如0.1表示每帧变化10%，数值越大移动越快
-     * @param {Function} [callback=null] - 动画完成后的回调函数
-     * @returns {Object} 目标位置信息
+     * 基础定位方法
+     * @param {HTMLElement} element - 要定位的元素
+     * @param {Object} offsets - 偏移量对象
+     * @param {Object} changeOffsetElements - UI控件元素
+     * @param {number} positionX - 目标X坐标
+     * @param {number} positionY - 目标Y坐标
+     * @param {number|null} animationSpeed - 动画速度
+     * @param {Function} callback - 回调函数
+     * @returns {Object} 位置信息
      */
-    function positionElement(element, offsets, changeOffsetElements, positionMode = 'center', marginX = 0, marginY = 0, animationSpeed = null, callback = null) {
+    function positionElement(element, offsets, changeOffsetElements, positionX, positionY, animationSpeed = null, callback = null) {
+        // 确保位置为整数，避免模糊
+        const targetLeft = Math.round(positionX);
+        const targetTop = Math.round(positionY);
+        
+        // 获取当前位置
+        const currentLeft = parseInt(element.style.left) || 0;
+        const currentTop = parseInt(element.style.top) || 0;
+        
+        // 计算移动距离
+        const deltaX = targetLeft - currentLeft;
+        const deltaY = targetTop - currentTop;
+        
+        // 如果没有距离需要移动，或指定不使用动画，则直接设置位置
+        if ((deltaX === 0 && deltaY === 0) || animationSpeed === 0 || animationSpeed === null) {
+            applyPosition(element, targetLeft, targetTop, offsets, changeOffsetElements);
+            
+            if (typeof callback === 'function') {
+                callback({
+                    left: targetLeft,
+                    top: targetTop,
+                    width: element.width,
+                    height: element.height,
+                    previousLeft: currentLeft,
+                    previousTop: currentTop
+                });
+            }
+            
+            return {
+                left: targetLeft,
+                top: targetTop,
+                width: element.width,
+                height: element.height,
+                previousLeft: currentLeft,
+                previousTop: currentTop,
+                animated: false
+            };
+        }
+        
+        // 避免多个动画同时运行
+        if (window._positionAnimationId) {
+            cancelAnimationFrame(window._positionAnimationId);
+            window._positionAnimationId = null;
+        }
+        
+        // 动画相关变量
+        let lastTimestamp = null;
+        let animCurrentLeft = currentLeft;
+        let animCurrentTop = currentTop;
+        
+        // 动画函数
+        function animate(timestamp) {
+            if (!lastTimestamp) {
+                lastTimestamp = timestamp;
+            }
+            
+            // 计算从上一帧到现在的时间差
+            const elapsed = timestamp - lastTimestamp;
+            lastTimestamp = timestamp;
+            
+            // 基于60fps调整动画速度
+            const frameAdjustment = elapsed / 16.67;
+            const speed = Math.min(0.3, animationSpeed * frameAdjustment);
+            
+            // 计算本帧的位置（线性插值）
+            let completed = true;
+            
+            // 水平位置动画
+            const leftRemaining = targetLeft - animCurrentLeft;
+            if (Math.abs(leftRemaining) > 0.5) {
+                animCurrentLeft += leftRemaining * speed;
+                completed = false;
+            } else {
+                animCurrentLeft = targetLeft;
+            }
+            
+            // 垂直位置动画
+            const topRemaining = targetTop - animCurrentTop;
+            if (Math.abs(topRemaining) > 0.5) {
+                animCurrentTop += topRemaining * speed;
+                completed = false;
+            } else {
+                animCurrentTop = targetTop;
+            }
+            
+            // 应用当前帧的位置
+            applyPosition(element, Math.round(animCurrentLeft), Math.round(animCurrentTop), offsets, changeOffsetElements);
+            
+            // 如果动画完成，则清理并触发回调
+            if (completed) {
+                window._positionAnimationId = null;
+                
+                // 确保最终值精确匹配目标值
+                applyPosition(element, targetLeft, targetTop, offsets, changeOffsetElements);
+                
+                // 触发回调
+                if (typeof callback === 'function') {
+                    callback({
+                        left: targetLeft,
+                        top: targetTop,
+                        width: element.width,
+                        height: element.height,
+                        previousLeft: currentLeft,
+                        previousTop: currentTop
+                    });
+                }
+                
+                return;
+            }
+            
+            // 继续下一帧动画
+            window._positionAnimationId = requestAnimationFrame(animate);
+        }
+
+        
+        /**
+         * 应用位置并更新UI
+         */
+        function applyPosition(element, left, top, offsets, changeOffsetElements) {
+            // 设置新位置
+            element.style.left = left + 'px';
+            element.style.top = top + 'px';
+            
+            // 更新UI控件
+            offsets.x = updateSliderAndInput(changeOffsetElements.xOffsetSlider, changeOffsetElements.xOffsetValue, left);
+            offsets.y = updateSliderAndInput(changeOffsetElements.yOffsetSlider, changeOffsetElements.yOffsetValue, top);
+        }
+        
+        // 启动动画
+        window._positionAnimationId = requestAnimationFrame(animate);
+        
+        // 返回目标位置信息
+        return {
+            left: targetLeft,
+            top: targetTop,
+            width: element.width,
+            height: element.height,
+            previousLeft: currentLeft,
+            previousTop: currentTop,
+            animated: true
+        };
+    }
+
+
+    /**
+     * 定位数字人Canvas，支持平滑动画
+     */
+    function positionModeElement(element, offsets, changeOffsetElements, positionMode = 'center', marginX = 0, marginY = 0, animationSpeed = null, callback = null) {
         // 从els对象获取DOM元素
-        // const canvas = els.canvas;
         const mediaElement = els.mediaElement;
         
         // 检查canvas是否已有尺寸
@@ -2591,21 +3468,18 @@ document.addEventListener('DOMContentLoaded', function() {
         
         switch (positionMode) {
             case 'left-bottom':
-                // 左下角定位 - canvas的左下角与容器左下角对齐(考虑边距)
                 targetLeft = marginX;
                 targetTop = containerHeight - elementHeight - marginY;
                 console.log("左下角定位:", targetLeft, targetTop);
                 break;
                 
             case 'right-bottom':
-                // 右下角定位 - canvas的右下角与容器右下角对齐(考虑边距)
                 targetLeft = containerWidth - elementWidth - marginX;
                 targetTop = containerHeight - elementHeight - marginY;
                 console.log("右下角定位:", targetLeft, targetTop);
                 break;
                 
             case 'center-bottom':
-                // 底部居中 - canvas底边居中对齐容器底边(考虑边距)
                 targetLeft = (containerWidth - elementWidth) / 2;
                 targetTop = containerHeight - elementHeight - marginY;
                 console.log("底部居中定位:", targetLeft, targetTop);
@@ -2613,183 +3487,19 @@ document.addEventListener('DOMContentLoaded', function() {
                 
             case 'center':
             default:
-                // 完全居中 - canvas中心与容器中心对齐
                 targetLeft = (containerWidth - elementWidth) / 2;
                 targetTop = (containerHeight - elementHeight) / 2;
                 console.log("中心定位:", targetLeft, targetTop);
                 break;
-        
-            case 'left-top':
-                // 左上角定位 - canvas的左上角与容器左上角对齐(考虑边距)
-                targetLeft = marginX;
-                targetTop = marginY;
-                console.log("左上角定位:", targetLeft, targetTop);
-                break;
-        
-            case 'left-center':
-                // 左中定位 - canvas左边沿垂直居中对齐容器左边沿(考虑边距)
-                targetLeft = marginX;
-                targetTop = (containerHeight - elementHeight) / 2;
-                console.log("左中定位:", targetLeft, targetTop);
-                break;
-        
-            case 'top':
-                // 顶部居中 - canvas顶边居中对齐容器顶边(考虑边距)
-                targetLeft = (containerWidth - elementWidth) / 2;
-                targetTop = marginY;
-                console.log("顶部居中定位:", targetLeft, targetTop);
-                break;
-        
-            case 'right-top':
-                // 右上角定位 - canvas的右上角与容器右上角对齐(考虑边距)
-                targetLeft = containerWidth - elementWidth - marginX;
-                targetTop = marginY;
-                console.log("右上角定位:", targetLeft, targetTop);
-                break;
-        
-            case 'right-center':
-                // 右中定位 - canvas右边沿垂直居中对齐容器右边沿(考虑边距)
-                targetLeft = containerWidth - elementWidth - marginX;
-                targetTop = (containerHeight - elementHeight) / 2;
-                console.log("右中定位:", targetLeft, targetTop);
-                break;
-        
-            case 'top-center':
-                // 正上定位 - canvas顶边水平居中对齐容器顶边(考虑边距)
-                targetLeft = (containerWidth - elementWidth) / 2;
-                targetTop = marginY;
-                console.log("正上定位:", targetLeft, targetTop);
-                break;
         }
         
-        // 确保位置为整数，避免模糊
-        targetLeft = Math.round(targetLeft);
-        targetTop = Math.round(targetTop);
+        // 使用基础定位方法
+        const result = positionElement(element, offsets, changeOffsetElements, targetLeft, targetTop, animationSpeed, callback);
         
-        // 确保不超出容器边界检查，这会导致数字人超出容器是的定位错乱
-        // targetLeft = Math.max(0, Math.min(targetLeft, containerWidth - canvasWidth));
-        // targetTop = Math.max(0, Math.min(targetTop, containerHeight - canvasHeight));
-        
-        // 获取当前位置
-        const currentLeft = parseInt(element.style.left) || 0;
-        const currentTop = parseInt(element.style.top) || 0;
-        
-        // 计算移动距离
-        const deltaX = targetLeft - currentLeft;
-        const deltaY = targetTop - currentTop;
-        
-        // 如果没有距离需要移动，或指定不使用动画，则直接设置位置
-        if ((deltaX === 0 && deltaY === 0) || animationSpeed === 0 || animationSpeed === null) {
-            applyPosition(targetLeft, targetTop);
-            
-            if (typeof callback === 'function') {
-                callback({
-                    left: targetLeft,
-                    top: targetTop,
-                    mode: positionMode
-                });
-            }
-            
-            return {
-                left: targetLeft,
-                top: targetTop,
-                mode: positionMode,
-                animated: false
-            };
-        }
-        
-        // 避免多个动画同时运行
-        if (window._positionAnimationId) {
-            cancelAnimationFrame(window._positionAnimationId);
-            window._positionAnimationId = null;
-        }
-        
-        // 动画相关变量
-        let lastTimestamp = null;
-        let animCurrentLeft = currentLeft;
-        let animCurrentTop = currentTop;
-        
-        // 动画函数 - 使用比例变化方式，与setupCanvasSize保持一致
-        function animate(timestamp) {
-            if (!lastTimestamp) {
-                lastTimestamp = timestamp;
-            }
-            
-            // 计算从上一帧到现在的时间差
-            const elapsed = timestamp - lastTimestamp;
-            lastTimestamp = timestamp;
-            
-            // 基于60fps调整动画速度
-            const frameAdjustment = elapsed / 16.67; // 60fps下一帧约16.67ms
-            const speed = Math.min(0.3, animationSpeed * frameAdjustment); // 限制最大速度，防止跳变
-            
-            // 计算本帧的位置（线性插值）
-            let completed = true; // 判断是否所有属性都已达到目标值
-            
-            // 水平位置动画
-            const leftRemaining = targetLeft - animCurrentLeft;
-            if (Math.abs(leftRemaining) > 0.5) { // 设置阈值，避免无限接近
-                animCurrentLeft += leftRemaining * speed;
-                completed = false;
-            } else {
-                animCurrentLeft = targetLeft;
-            }
-            
-            // 垂直位置动画
-            const topRemaining = targetTop - animCurrentTop;
-            if (Math.abs(topRemaining) > 0.5) {
-                animCurrentTop += topRemaining * speed;
-                completed = false;
-            } else {
-                animCurrentTop = targetTop;
-            }
-            
-            // 应用当前帧的位置
-            applyPosition(Math.round(animCurrentLeft), Math.round(animCurrentTop));
-            
-            // 如果动画完成，则清理并触发回调
-            if (completed) {
-                window._positionAnimationId = null;
-                
-                // 确保最终值精确匹配目标值
-                applyPosition(targetLeft, targetTop);
-                
-                // 触发回调
-                if (typeof callback === 'function') {
-                    callback({
-                        left: targetLeft,
-                        top: targetTop,
-                        mode: positionMode
-                    });
-                }
-                
-                return;
-            }
-            
-            // 继续下一帧动画
-            window._positionAnimationId = requestAnimationFrame(animate);
-        }
-        
-        // 助手函数：应用位置并更新UI
-        function applyPosition(left, top) {
-            // 设置新位置
-            element.style.left = left + 'px';
-            element.style.top = top + 'px';
-            
-            // 更新UI控件
-            offsets.x = updateSliderAndInput(changeOffsetElements.xOffsetSlider, changeOffsetElements.xOffsetValue, left);
-            offsets.y = updateSliderAndInput(changeOffsetElements.yOffsetSlider, changeOffsetElements.yOffsetValue, top);
-        }
-        
-        // 启动动画
-        window._positionAnimationId = requestAnimationFrame(animate);
-        
-        // 返回目标位置信息
+        // 添加模式信息到返回结果
         return {
-            left: targetLeft,
-            top: targetTop,
-            mode: positionMode,
-            animated: true
+            ...result,
+            mode: positionMode
         };
     }
 

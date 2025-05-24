@@ -27,6 +27,7 @@ function cacheElements() {
     // ----- 状态元素
     elements.canvasStatus = document.getElementById('canvas-status');
     elements.statusElement = document.getElementById('info_div');
+    elements.asrStatusElement = document.getElementById('asr-status');
     elements.windowStatusElement = document.getElementById('canvas-status');
     // ----- 一、界面直接元素 -----
     // --- (1) 数字人画板元素
@@ -69,6 +70,27 @@ function cacheElements() {
     // 4.人设控制
     elements.configSelect = document.getElementById('config-select');
     elements.submitConfigButton = document.getElementById('submit-config');
+    // --- (2) 对话框面板
+    elements.chatModal = document.getElementById('chatModal');
+    elements.themeButtons = document.getElementById('theme-buttons');
+    // 查询所有themeButtons的子标签为button的元素
+    elements.themeButtonsBtns = elements.themeButtons.querySelectorAll('button');
+    elements.fontSizeSlider = document.getElementById('fontSizeSlider');
+    elements.fontSizeValue = document.getElementById('fontSizeValue');
+    elements.fontFamilySelect = document.getElementById('fontFamily');
+    elements.modalOpacitySlider = document.getElementById('modalOpacitySlider');
+    elements.modalOpacityValue = document.getElementById('modalOpacityValue');
+    elements.containerOpacitySlider = document.getElementById('containerOpacitySlider');
+    elements.containerOpacityValue = document.getElementById('containerOpacityValue');
+    elements.messageOpacitySlider = document.getElementById('messageOpacitySlider');
+    elements.messageOpacityValue = document.getElementById('messageOpacityValue');
+    elements.hideHeaderCheckbox = document.getElementById('hideHeaderSwitch');
+    elements.sendMessageBtn = document.getElementById('sendMessage');
+    elements.chatModalheader = document.querySelector('.chat-modal-header');
+    elements.chatContainer = document.getElementById('chatContainer');
+    elements.chatImages = document.querySelectorAll('.chat-item .chat-message img');
+    elements.imagePreviewModal = document.getElementById('image-preview-modal');
+    elements.imagePreview = document.getElementById('image-preview');
     // --- (2) 外观面板
     // 1.背景图片设置
     elements.backgroundContainer = document.getElementById('background-container');

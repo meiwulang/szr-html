@@ -10,6 +10,8 @@ window.ocHost = "110.42.226.136:8000";
 
 window.mediaHost = "192.168.3.188:8008";
 
+window.asrHost = "www.funasr.com:10096/";
+
 // 根据 protocol 动态判断 ws 协议
 window.wsProtocol = window.protocol === 'https' ? 'wss' : 'ws';
 
