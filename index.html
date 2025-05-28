@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>数字人控制面板</title>
+    <title>飞鼠灵澈实时交互数字人</title>
     <!-- 添加Face-API.js引用 -->
     <script src="./vendors/face-api/face-api.js">
         // 初始化Face-API模型路径
@@ -65,6 +65,20 @@
             --transition: all 0.1s ease;
         }
 
+        /* 移除媒体按钮悬停样式 */
+        #mediaRemoveButton:hover {
+            background: rgba(255, 165, 0, 0.3) !important;
+            border-color: rgba(255, 165, 0, 0.8) !important;
+            transform: scale(1.1);
+            box-shadow: 0 0 20px rgba(255, 165, 0, 0.6) !important;
+        }
+        
+        /* 禁用移除媒体按钮的伪元素 */
+        #mediaRemoveButton::before,
+        #mediaRemoveButton::after {
+            display: none !important;
+        }
+
         body {
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
             margin: 0;
@@ -101,6 +115,841 @@
             font-weight: normal;
             font-style: normal;
         } */
+
+
+
+        /* 媒体框架样式 */
+        .media-frame {
+            /* 让其可以left相对于其父元素 */
+            position: absolute;
+            width: 70vw;
+            height: 39.375vw;
+            max-width: 880px;
+            max-height: 495px;
+            min-width: 400px;
+            min-height: 225px;
+            background: transparent;
+            padding: 10px;
+            border-radius: 20px;
+            border: 2px solid rgba(0, 212, 255, 0.3);
+            backdrop-filter: blur(20px);
+            overflow: hidden;
+            transform-origin: center center;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* 底部粒子瀑布效果 */
+        .media-frame .particle-cascade {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            pointer-events: none;
+            overflow: hidden;
+        }
+
+        .particle {
+            position: absolute;
+            width: 2px;
+            height: 2px;
+            background: rgba(0, 212, 255, 0.8);
+            border-radius: 50%;
+            animation: cascade 3s linear infinite;
+            box-shadow: 0 0 6px rgba(0, 212, 255, 0.8);
+            top: 0;
+        }
+
+        @keyframes cascade {
+            0% {
+                transform: translateY(0);
+                opacity: 0;
+            }
+            5% {
+                opacity: 1;
+            }
+            95% {
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(calc(100vh - 4px));
+                opacity: 0;
+            }
+        }
+
+        .media-frame.active {
+            transform: scale(1) rotate(0deg);
+            opacity: 1;
+            visibility: visible;
+        }
+
+        /* 位置变化逻辑 */
+        .media-frame.position-left {
+            left: 6%;
+        }
+
+        .media-frame.position-right {
+            right: 6%;
+        }
+
+        /* 科技光晕效果 */
+        .media-frame::before {
+            content: '';
+            position: absolute;
+            top: -4px;
+            left: -4px;
+            right: -4px;
+            bottom: -4px;
+            background: linear-gradient(45deg, 
+                rgba(0, 212, 255, 0.2),
+                rgba(0, 150, 255, 0.1),
+                rgba(0, 212, 255, 0.2),
+                rgba(0, 150, 255, 0.1)
+            );
+            border-radius: 24px;
+            z-index: -1;
+            filter: blur(12px);
+            opacity: 0.8;
+        }
+
+        /* 脉动光环 */
+        .media-frame::after {
+            content: '';
+            position: absolute;
+            top: -10px;
+            left: -10px;
+            right: -10px;
+            bottom: -10px;
+            border: 1px solid rgba(0, 212, 255, 0.4);
+            border-radius: 30px;
+            z-index: -1;
+            animation: pulseRing 2s ease-in-out infinite;
+        }
+
+        @keyframes pulseRing {
+            0%, 100% { 
+                transform: scale(1);
+                opacity: 0.4;
+            }
+            50% { 
+                transform: scale(1.05);
+                opacity: 0.8;
+            }
+        }
+
+        /* 数据流效果 */
+        .data-stream-right {
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 1px;
+            height: 100%;
+            background: linear-gradient(180deg, 
+                transparent 0%, 
+                rgba(0, 212, 255, 0.8) 20%, 
+                rgba(0, 212, 255, 0.4) 80%, 
+                transparent 100%
+            );
+            animation: dataFlowDown 2s ease-in-out infinite;
+        }
+
+        .data-stream-left {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 1px;
+            height: 100%;
+            background: linear-gradient(0deg, 
+                transparent 0%, 
+                rgba(0, 212, 255, 0.8) 20%, 
+                rgba(0, 212, 255, 0.4) 80%, 
+                transparent 100%
+            );
+            animation: dataFlowUp 2s ease-in-out infinite;
+        }
+
+        .data-stream-top {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 1px;
+            background: linear-gradient(90deg, 
+                transparent 0%, 
+                rgba(0, 212, 255, 0.8) 20%, 
+                rgba(0, 212, 255, 0.4) 80%, 
+                transparent 100%
+            );
+            animation: dataFlowRight 2s ease-in-out infinite;
+        }
+
+        .data-stream-bottom {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 1px;
+            background: linear-gradient(270deg, 
+                transparent 0%, 
+                rgba(0, 212, 255, 0.8) 20%, 
+                rgba(0, 212, 255, 0.4) 80%, 
+                transparent 100%
+            );
+            animation: dataFlowLeft 2s ease-in-out infinite;
+        }
+
+        @keyframes dataFlowDown {
+            0%, 100% { 
+                transform: translateY(-100%);
+                opacity: 0;
+            }
+            50% { 
+                transform: translateY(0);
+                opacity: 1;
+            }
+        }
+
+        @keyframes dataFlowUp {
+            0%, 100% { 
+                transform: translateY(100%);
+                opacity: 0;
+            }
+            50% { 
+                transform: translateY(0);
+                opacity: 1;
+            }
+        }
+
+        @keyframes dataFlowRight {
+            0%, 100% { 
+                transform: translateX(-100%);
+                opacity: 0;
+            }
+            50% { 
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+
+        @keyframes dataFlowLeft {
+            0%, 100% { 
+                transform: translateX(100%);
+                opacity: 0;
+            }
+            50% { 
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+
+        /* 媒体内容样式 */
+        .media-content {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            /* padding: 10px; */
+            /* margin: 10px; */
+            background: transparent;
+        }
+
+        .media-item {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            border-radius: 20px;
+            box-shadow: none;
+            background: transparent !important;
+            -webkit-backdrop-filter: none !important;
+            backdrop-filter: none !important;
+        }
+
+        .media-item.fill {
+            object-fit: cover;
+        }
+
+        /* 上传区域样式 */
+        .upload-zone {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border: 3px dashed rgba(0, 212, 255, 0.3);
+            border-radius: 15px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+            background: transparent;
+        }
+
+        .upload-zone:hover {
+            border-color: rgba(0, 212, 255, 0.6);
+            background: rgba(0, 212, 255, 0.05);
+            box-shadow: inset 0 0 30px rgba(0, 212, 255, 0.1);
+        }
+
+        .upload-zone.dragover {
+            border-color: #00d4ff;
+            background: rgba(0, 212, 255, 0.1);
+            transform: scale(1.02);
+        }
+
+        .upload-icon {
+            width: 80px;
+            height: 80px;
+            margin-bottom: 20px;
+            opacity: 0.7;
+            color: #00d4ff;
+            filter: drop-shadow(0 0 10px rgba(0, 212, 255, 0.5));
+        }
+
+        .upload-text {
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 18px;
+            text-align: center;
+            margin-bottom: 10px;
+        }
+
+        .upload-hint {
+            color: rgba(255, 255, 255, 0.5);
+            font-size: 14px;
+            text-align: center;
+        }
+
+        /* 关闭按钮样式 */
+        .close-button {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            width: 32px;
+            height: 32px;
+            background: rgba(0, 199, 244, 0.1);  /* 改为蓝色 */
+            border: 2px solid rgba(0, 199, 244, 0.5);  /* 改为蓝色 */
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 10;
+            transition: all 0.3s ease;
+            backdrop-filter: blur(10px);
+            opacity: 0; /* 默认隐藏 */
+        }
+        
+        /* 鼠标悬停在media-frame上时显示关闭按钮 */
+        .media-frame:hover .close-button {
+            opacity: 1;
+        }
+
+        .close-button:hover {
+            background: rgba(0, 199, 244, 0.3);  /* 改为蓝色 */
+            border-color: rgba(0, 199, 244, 0.8);  /* 改为蓝色 */
+            transform: scale(1.1);
+            box-shadow: 0 0 20px rgba(0, 199, 244, 0.6);  /* 改为蓝色 */
+        }
+
+        .close-button::before,
+        .close-button::after {
+            content: '';
+            position: absolute;
+            width: 16px;
+            height: 2px;
+            background: #00c7f4;  /* 改为蓝色 */
+            border-radius: 1px;
+        }
+
+        /* 禁用移除媒体按钮的伪元素 */
+        #mediaRemoveButton::before,
+        #mediaRemoveButton::after {
+            display: none !important;
+        }
+
+        .close-button::before {
+            transform: rotate(45deg);
+        }
+
+        .close-button::after {
+            transform: rotate(-45deg);
+        }
+
+        /* 动画类 */
+        .media-frame.anim-scale {
+            transform: scale(0.6);
+        }
+        .media-frame.anim-scale.active {
+            transform: scale(1);
+            opacity: 1;
+            visibility: visible;
+        }
+
+        /* 旋转动画 */
+        .media-frame.anim-rotate {
+            transform: rotate(-180deg) scale(0.6);
+        }
+        .media-frame.anim-rotate.active {
+            transform: rotate(0) scale(1);
+            opacity: 1;
+            visibility: visible;
+        }
+
+        /* 滑动动画 */
+        .media-frame.anim-slide {
+            transform: translateY(-100px);
+        }
+        .media-frame.anim-slide.active {
+            transform: translateY(0);
+            opacity: 1;
+            visibility: visible;
+        }
+
+        /* 翻转动画 */
+        .media-frame.anim-flip {
+            transform: perspective(1000px) rotateX(-90deg);
+        }
+        .media-frame.anim-flip.active {
+            transform: perspective(1000px) rotateX(0);
+            opacity: 1;
+            visibility: visible;
+        }
+
+        /* 弹性动画 */
+        .media-frame.anim-bounce {
+            transform: scale(0.3);
+            transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        .media-frame.anim-bounce.active {
+            transform: scale(1);
+            opacity: 1;
+            visibility: visible;
+        }
+
+        /* 淡入动画 */
+        .media-frame.anim-fade {
+            transform: scale(1);
+        }
+        .media-frame.anim-fade.active {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        /* 移动端适配 */
+        @media (max-width: 768px) {
+            .media-frame {
+                width: 90vw;
+                height: 50.625vw;
+                min-width: 192px;
+                min-height: 108px;
+                z-index: 1010;
+            }
+            
+            .media-frame.position-left,
+            .media-frame.position-right {
+                left: 0;
+                right: 0;
+                top: 10px;
+                margin-left: auto;
+                margin-right: auto;
+                transform: none;  /* 移除transform */
+            }
+            
+            .media-frame.position-left.active,
+            .media-frame.position-right.active {
+                transform: scale(1);  /* 只保留缩放效果 */
+            }
+        }
+
+        /* 动画按钮组样式 */
+        .animation-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+
+        .animation-button {
+            padding: 10px 16px;
+            background-color: var(--background-dark);
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: var(--transition);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex: 1;
+            min-width: 100px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .animation-button:hover {
+            background-color: rgba(67, 97, 238, 0.1);
+            border-color: var(--primary-color);
+            transform: translateY(-1px);
+            box-shadow: 0 2px 8px rgba(67, 97, 238, 0.2);
+        }
+
+        .animation-button:active {
+            transform: translateY(0);
+        }
+
+        .animation-button.active {
+            background-color: var(--primary-color);
+            color: white;
+            border-color: var(--primary-color);
+            box-shadow: 0 4px 12px rgba(67, 97, 238, 0.3);
+        }
+
+        .animation-button.active:hover {
+            background-color: var(--primary-hover);
+            transform: translateY(-1px);
+            box-shadow: 0 6px 15px rgba(67, 97, 238, 0.4);
+        }
+
+        /* 添加图标样式 */
+        .animation-button svg {
+            width: 16px;
+            height: 16px;
+            margin-right: 6px;
+            stroke: currentColor;
+            stroke-width: 2;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            fill: none;
+        }
+
+        /* 添加涟漪效果 */
+        .animation-button::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 5px;
+            height: 5px;
+            background: rgba(255, 255, 255, 0.5);
+            opacity: 0;
+            border-radius: 100%;
+            transform: scale(1, 1) translate(-50%);
+            transform-origin: 50% 50%;
+        }
+
+        .animation-button:focus:not(:active)::after {
+            animation: ripple 1s ease-out;
+        }
+
+        @keyframes ripple {
+            0% {
+                transform: scale(0, 0);
+                opacity: 0.5;
+            }
+            20% {
+                transform: scale(25, 25);
+                opacity: 0.3;
+            }
+            100% {
+                opacity: 0;
+                transform: scale(40, 40);
+            }
+        }
+
+        /* 响应式适配 */
+        @media (max-width: 768px) {
+            .animation-buttons {
+                gap: 6px;
+            }
+
+            .animation-button {
+                padding: 8px 12px;
+                font-size: 13px;
+                min-width: 80px;
+            }
+
+            .animation-button svg {
+                width: 14px;
+                height: 14px;
+                margin-right: 4px;
+            }
+        }
+
+        /* 音频播放器科技化 */
+        .audio-player {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 40px;
+            background: linear-gradient(135deg, rgba(0, 30, 60, 0.8), rgba(0, 10, 30, 0.9));
+            position: relative;
+            border-radius: 20px;
+        }
+
+        /* 音频播放器背景科技线条 */
+        .audio-player::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: 
+                linear-gradient(90deg, transparent 49%, rgba(0, 212, 255, 0.1) 50%, transparent 51%),
+                linear-gradient(0deg, transparent 49%, rgba(0, 212, 255, 0.1) 50%, transparent 51%);
+            background-size: 40px 40px;
+            pointer-events: none;
+            animation: gridMove 10s linear infinite;
+        }
+
+        @keyframes gridMove {
+            0% { transform: translate(0, 0); }
+            100% { transform: translate(40px, 40px); }
+        }
+
+        .audio-visualizer {
+            width: 100%;
+            height: 120px;
+            margin-bottom: 30px;
+            display: flex;
+            align-items: end;
+            justify-content: center;
+            gap: 3px;
+            background: linear-gradient(180deg, transparent 0%, rgba(0, 212, 255, 0.1) 100%);
+            border-radius: 10px;
+            position: relative;
+            overflow: hidden;
+            will-change: contents;  /* 提示浏览器内容会频繁变化 */
+            transform: translateZ(0);  /* 启用GPU加速 */
+        }
+
+        /* 可视化器光效 */
+        /* .audio-visualizer::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, 
+                transparent, 
+                rgba(0, 212, 255, 0.3), 
+                transparent
+            );
+            animation: scannerMove 3s ease-in-out infinite;
+        } */
+
+        @keyframes scannerMove {
+            0% { left: -100%; }
+            100% { left: 100%; }
+        }
+
+        .bar {
+            width: 4px;
+            background: linear-gradient(180deg, #00d4ff, #0066cc);
+            border-radius: 2px;
+            transition: height 0.3s ease-out; /* 添加较短的过渡时间，使用ease-out让变化更自然 */
+            will-change: height; /* 修复语法，只保留属性名 */
+            transform: translateZ(0); /* 启用GPU加速 */
+            box-shadow: 0 0 8px rgba(0, 212, 255, 0.6);
+        }
+
+        @keyframes pulse {
+            0% { height: 10px; }
+            100% { height: 60px; }
+        }
+
+        .audio-controls {
+            width: 100%;
+            max-width: 500px;
+            position: relative;
+        }
+
+        .audio-info {
+            text-align: center;
+            margin-bottom: 25px;
+            position: relative;
+        }
+
+        .audio-title {
+            color: #fff;
+            font-size: 20px;
+            font-weight: 600;
+            margin-bottom: 5px;
+            text-shadow: 0 0 10px rgba(0, 212, 255, 0.5);
+        }
+
+        .audio-duration {
+            color: rgba(255, 255, 255, 0.7);
+            font-size: 14px;
+        }
+
+        .progress-container {
+            width: 100%;
+            height: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+            margin-bottom: 20px;
+            cursor: pointer;
+            position: relative;
+            border: 1px solid rgba(0, 212, 255, 0.3);
+            box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.5);
+        }
+
+        .progress-bar {
+            height: 100%;
+            background: linear-gradient(90deg, #00d4ff, #0099cc);
+            border-radius: 4px;
+            width: 0%;
+            position: absolute;
+            left: 0;
+            top: 0;
+            pointer-events: none;
+            transition: none; /* 移除过渡效果，确保实时更新 */
+        }
+
+        .progress-handle {
+            position: absolute;
+            top: 50%;
+            width: 18px;
+            height: 18px;
+            background: radial-gradient(circle, #00d4ff, #0099cc);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            cursor: grab;
+            left: 0%;
+            box-shadow: 
+                0 0 20px rgba(0, 212, 255, 0.8),
+                inset 0 0 8px rgba(255, 255, 255, 0.3);
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            z-index: 2;
+            transition: transform 0.1s ease;
+        }
+
+        .progress-handle:active {
+            cursor: grabbing;
+            transform: translate(-50%, -50%) scale(1.1);
+        }
+
+        /* 确保进度条容器可点击 */
+        .progress-container {
+            position: relative;
+            cursor: pointer;
+            z-index: 1;
+        }
+
+        .control-buttons {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
+        }
+
+        .play-button {
+            width: 70px;
+            height: 70px;
+            background: radial-gradient(circle, #00d4ff, #0099cc);
+            border: 3px solid rgba(0, 212, 255, 0.5);
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s ease;
+            box-shadow: 
+                0 8px 25px rgba(0, 212, 255, 0.3),
+                inset 0 0 20px rgba(255, 255, 255, 0.1);
+            position: relative;
+        }
+
+        .play-button:hover {
+            transform: scale(1.1);
+            box-shadow: 
+                0 12px 35px rgba(0, 212, 255, 0.5),
+                inset 0 0 30px rgba(255, 255, 255, 0.2);
+        }
+
+        /* 播放按钮光环 */
+        .play-button::before {
+            content: '';
+            position: absolute;
+            top: -5px;
+            left: -5px;
+            right: -5px;
+            bottom: -5px;
+            border: 1px solid rgba(0, 212, 255, 0.3);
+            border-radius: 50%;
+            animation: buttonPulse 2s ease-in-out infinite;
+        }
+
+        @keyframes buttonPulse {
+            0%, 100% { 
+                transform: scale(1);
+                opacity: 0.3;
+            }
+            50% { 
+                transform: scale(1.1);
+                opacity: 0.8;
+            }
+        }
+
+        .play-icon,
+        .pause-icon {
+            width: 0;
+            height: 0;
+            border-style: solid;
+            z-index: 1;
+        }
+
+        .play-icon {
+            border-left: 18px solid white;
+            border-top: 12px solid transparent;
+            border-bottom: 12px solid transparent;
+            margin-left: 4px;
+        }
+
+        .pause-icon {
+            width: 16px;
+            height: 24px;
+            position: relative;
+        }
+
+        .pause-icon::before,
+        .pause-icon::after {
+            content: '';
+            position: absolute;
+            width: 5px;
+            height: 24px;
+            background: white;
+            border-radius: 2px;
+        }
+
+        .pause-icon::before {
+            left: 0;
+        }
+
+        .pause-icon::after {
+            right: 0;
+        }
+
+        .time-display {
+            display: flex;
+            justify-content: space-between;
+            color: rgba(255, 255, 255, 0.7);
+            font-size: 12px;
+            margin-top: 10px;
+            font-family: 'Courier New', monospace;
+        }
+        
 
         .draggable {
             cursor: grab;
@@ -188,6 +1037,7 @@
             z-index: 1000;
             cursor: default;
             transition: var(--transition);
+            display: block;
         }
 
         #canvasWebGL.draggable {
@@ -198,6 +1048,10 @@
         #canvasWebGL.dragging {
             cursor: grabbing;
             filter: brightness(1.05);
+        }
+
+        #canvasWebGL.show {
+            display: block;
         }
 
         .canvas-status {
@@ -252,7 +1106,8 @@
         }
 
         /* 弹窗样式 */
-        #settings-modal {
+        #settings-modal,
+        #test-modal {
             display: none;
             position: absolute;
             top: 95px;
@@ -261,67 +1116,89 @@
             background-color: var(--background-light);
             border-radius: var(--border-radius);
             box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
-            z-index: 1003;
+            z-index: 1005;
             padding: 0;
-            height: calc(100vh - 40px);
+            min-height: 300px;
+            max-height: calc(80vh);
             overflow: hidden;
             transition: var(--transition);
+        }
+
+        #test-modal.show {
+            display: block;
         }
 
         .modal-scroll-container {
             flex: 1;
             overflow-y: auto;
             padding: 20px;
-            height: 100%;
-            height: calc(100vh - 190px); /* 减去header等其他元素的高度 */
+            min-height: calc(300px - 288px);
+            max-height: calc(100vh - 288px);
             -webkit-overflow-scrolling: touch; /* 增加iOS滚动支持 */
         }
 
         @media (max-width: 768px) {
-            #settings-modal {
+            #settings-modal,
+            #test-modal {
+                left: 0;
+                top: auto;
+                bottom: 0;
                 width: calc(100%);
-                right: 20px;
-                max-height: 35vh;
-                display: flex;
-                flex-direction: column;
-                overflow: hidden; /* 防止整体出现滚动条 */
+                height: calc(40vh);
             }
 
-            .modal-header {
-                flex-shrink: 0; /* 防止header被压缩 */
-                height: 40px; /* 明确设置header高度 */
+            #settings-button {
+                width: 56px;
+                height: 56px;
+            }
+
+            #settings-button img {
+                width: 28px;
+                height: 28px;
+            }
+
+            .canvas-status {
+                display: none;
             }
 
             .modal-scroll-container {
                 flex: 1;
                 overflow-y: auto;
                 -webkit-overflow-scrolling: touch;
-                height: calc(35vh - 50px); /* 使用header的精确高度 */
-                max-height: calc(35vh - 50px);
+                min-height: calc(35vh - 588px);
+                max-height: calc(100vh - 588px);
                 padding: 15px;
                 margin-bottom: 0;
             }
 
-            /* 确保内容不会被底部遮挡 */
-            .modal-section:last-child {
-                margin-bottom: 15px;
-                padding-bottom: 15px; /* 增加底部内边距 */
-            }
 
-            /* 优化滚动条样式 */
-            .modal-scroll-container::-webkit-scrollbar {
-                width: 4px; /* 移动端使用更细的滚动条 */
-            }
+        }
 
-            .modal-scroll-container::-webkit-scrollbar-track {
-                background: rgba(0, 0, 0, 0.1);
-                border-radius: 2px;
-            }
+        .modal-header {
+            flex-shrink: 0; /* 防止header被压缩 */
+            height: 40px; /* 明确设置header高度 */
+        }
 
-            .modal-scroll-container::-webkit-scrollbar-thumb {
-                background: rgba(0, 0, 0, 0.2);
-                border-radius: 2px;
-            }
+
+        /* 确保内容不会被底部遮挡 */
+        .modal-section:last-child {
+            margin-bottom: 15px;
+            padding-bottom: 15px; /* 增加底部内边距 */
+        }
+
+        /* 优化滚动条样式 */
+        .modal-scroll-container::-webkit-scrollbar {
+            width: 4px; /* 移动端使用更细的滚动条 */
+        }
+
+        .modal-scroll-container::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.1);
+            border-radius: 2px;
+        }
+
+        .modal-scroll-container::-webkit-scrollbar-thumb {
+            background: rgba(0, 0, 0, 0.2);
+            border-radius: 2px;
         }
 
         .modal-scroll-container:hover {
@@ -356,24 +1233,25 @@
             align-items: center;
             padding: 10px 10px 10px 20px;
             border-bottom: 1px solid var(--border-color);
-            background-color: var(--background-light);
+            background-color: rgb(74, 144, 226);
             z-index: 2;
+            /* 字体颜色 */
         }
 
         .modal-header h2 {
             margin: 0;
             font-size: 18px;
             font-weight: 600;
-            color: var(--text-primary);
+            color: #fff;
         }
 
-        .close-button {
+        .modal-close-button {
             background: none;
             padding: 10px;
             border: none;
             font-size: 24px;
             cursor: pointer;
-            color: var(--text-secondary);
+            color: #00000083;
             display: flex;
             align-items: center;
             align-items: center;
@@ -385,9 +1263,9 @@
             margin: 0px;
         }
 
-        .close-button:hover {
-            background-color: rgba(0, 0, 0, 0.05);
-            color: var(--text-primary);
+        .modal-close-button:hover {
+            background-color: rgba(255, 255, 255, 0.712);
+            color: #000;
         }
 
         .modal-section {
@@ -557,6 +1435,7 @@
             display: inline-block;
             width: 44px;
             height: 24px;
+            margin: 0px 10px 0px 0px;
         }
 
         .switch input {
@@ -722,26 +1601,32 @@
 
         /* 响应式样式 */
         @media (max-width: 768px) {
-            #settings-modal {
-                left: 0;
-                width: calc(100%);
-                right: 20px;
-                max-height:35vh;
-                display: none;
-            }
 
             #settings-button {
-                width: 48px;
-                height: 48px;
+                width: 56px;
+                height: 56px;
             }
 
             #settings-button img {
-                width: 24px;
-                height: 24px;
+                width: 28px;
+                height: 28px;
             }
 
             .canvas-status {
                 display: none;
+            }
+
+            .chat-modal {
+                left: 0;
+                top: auto;
+                bottom: 0;
+            }
+
+            .chat-modal.show {
+                left: 0;
+                top: auto;
+                bottom: 0;
+                display: flex;
             }
         }
 
@@ -961,7 +1846,7 @@
             justify-content: center;
             cursor: pointer;
             transition: all 0.2s ease;
-            z-index: 1003;
+            z-index: 1004;
             outline: none;
             display: none;
         }
@@ -1009,7 +1894,7 @@
             #voice-recognition-button {
                 width: 80px;
                 height: 80px;
-                bottom: 40px;
+                bottom: 75px;
                 display: flex;
             }
             
@@ -1455,14 +2340,12 @@
 
         .chat-modal {
             position: fixed;
-            left: 80px;
-            top: 80px;
-            width: 400px;
-            height: 650px;
+            left: 40px;
+            bottom: 40px;
+            width: 395px;
+            height: 300px;
             background: rgba(255, 255, 255, 0.95);
             border-radius: 12px;
-            /* box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1); */
-            /* backdrop-filter: blur(10px); */
             display: none;
             flex-direction: column;
             overflow: hidden;
@@ -1560,7 +2443,7 @@
             display: block;
         }
 
-        .audio-player {
+        .chat-audio-player {
             background: rgba(0, 0, 0, 0.1);
             border-radius: 25px;
             padding: 8px 16px;
@@ -1570,7 +2453,7 @@
             gap: 10px;
         }
 
-        .audio-player audio {
+        .chat-audio-player audio {
             flex: 1;
             height: 30px;
         }
@@ -1730,18 +2613,74 @@
         }
 
         .chat-input-area {
-            position: fixed;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            padding: 15px;
             border-top: 1px solid rgba(0, 0, 0, 0.1);
+            padding: 12px;
+            background: rgba(255, 255, 255, 0.95);
             display: flex;
             gap: 10px;
+            align-items: flex-end; /* 使按钮与文本框底部对齐 */
+        }
+
+        .chat-input-area textarea {
+            flex: 1;
+            min-height: 24px;
+            max-height: 72px; /* 3行文本的大致高度 */
+            padding: 8px 12px;
+            border: 1px solid rgba(0, 0, 0, 0.1);
+            border-radius: 8px;
+            resize: none;
+            line-height: 1.5;
+            font-size: 14px;
+            font-family: inherit;
+            overflow-y: auto;
+            background: rgba(255, 255, 255, 0.8);
+            transition: all 0.2s ease;
+            scrollbar-width: none; /* Firefox */
+            -ms-overflow-style: none; /* IE and Edge */
+        }
+
+        /* Webkit (Chrome, Safari, etc) */
+        .chat-input-area textarea::-webkit-scrollbar {
+            display: none;
+            width: 0;
+        }
+
+        .chat-input-area textarea:focus {
+            outline: none;
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 2px rgba(67, 97, 238, 0.1);
+        }
+
+        .chat-input-area button {
+            padding: 8px 16px;
+            height: 40px;
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            display: flex;
             align-items: center;
-            background: rgba(255, 255, 255, 0.95);
-            backdrop-filter: blur(10px);
-            z-index: 1000;
+            justify-content: center;
+            transition: all 0.2s ease;
+            white-space: nowrap;
+        }
+
+        .chat-input-area button:hover {
+            background-color: var(--primary-hover);
+            transform: translateY(-1px);
+        }
+
+        .chat-input-area button:active {
+            transform: translateY(0);
+        }
+
+        .chat-input-area button svg {
+            width: 16px;
+            height: 16px;
+            margin-right: 6px;
         }
 
         /* 确保消息内容区域不会被输入框遮挡 */
@@ -1841,10 +2780,9 @@
 
     <div id="media">
         <audio id="audio" autoplay="autoplay"></audio>
-        <!-- <canvas id="canvas"></canvas> -->
         <canvas id="canvasWebGL"></canvas>
-
-        <!-- 人脸检测摄像头（移动到主体中，初始隐藏但不会自动隐藏） -->
+        
+        <!-- 人脸检测摄像头容器 -->
         <div id="face-detection-container" style="display:none; position: fixed; top: 20px; right: 20px; z-index: 1010; background: rgba(0,0,0,0.6); border-radius: 8px; overflow: hidden; box-shadow: 0 4px 15px rgba(0,0,0,0.3);">
             <video id="face-video" width="320" height="240" autoplay muted style="transform: scaleX(-1);"></video>
             <canvas id="face-canvas" width="320" height="240" style="position: absolute; top: 0; left: 0; transform: scaleX(-1);"></canvas>
@@ -1852,25 +2790,40 @@
         </div>
         
         <!-- 科技感媒体播放框 -->
-        <div id="tech-media-player" class="tech-media-player">
-            <div class="tech-media-player-inner">
-                <div class="tech-media-content">
-                    <!-- 媒体内容将在这里动态添加 -->
-                </div>
-                <div class="tech-player-border top-left"></div>
-                <div class="tech-player-border top-right"></div>
-                <div class="tech-player-border bottom-left"></div>
-                <div class="tech-player-border bottom-right"></div>
-                <button class="tech-player-close">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <line x1="5" y1="5" x2="19" y2="19"></line>
-                        <line x1="19" y1="5" x2="5" y2="19"></line>
+        <div class="media-frame anim-scale" id="mediaFrame">
+            <div id="mediaFrameCloseButton" class="close-button"></div>
+            
+            <!-- 新增：移除媒体按钮，放在右下角 并禁用掉close-button的::before和::after-->
+            <div id="mediaRemoveButton" class="close-button" style="top: auto; bottom: 15px; background: rgba(255, 165, 0, 0.1); border-color: rgba(255, 165, 0, 0.5);">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFA500" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="3 6 5 6 21 6"></polyline>
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                </svg>
+            </div>
+            
+            <!-- 科技效果元素 -->
+            <div class="particle-cascade"></div>
+            <div class="data-stream-left"></div>
+            <div class="data-stream-right"></div>
+            <div class="data-stream-top"></div>
+            <div class="data-stream-bottom"></div>
+            
+            <div class="media-content" id="mediaContent">
+                <div class="upload-zone">
+                    <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                        <polyline points="17,8 12,3 7,8"/>
+                        <line x1="12" y1="3" x2="12" y2="15"/>
                     </svg>
-                </button>
+                    <div class="upload-text">拖拽文件到此处或点击上传</div>
+                    <div class="upload-hint">支持图片、视频和音频文件</div>
+                </div>
             </div>
         </div>
+        
+        <input type="file" id="fileInput" accept="image/*,video/*,audio/*" style="display: none;">
 
-        <!-- 你的 HTML 中添加一个图片预览层 -->
+        <!-- 图片预览模态框 -->
         <div id="image-preview-modal" style="display:none; position:fixed; top:0; left:0;
             width:100vw; height:100vh; background:rgba(0,0,0,0.8); 
             align-items:center; justify-content:center; z-index:9999;">
@@ -1898,14 +2851,95 @@
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
         </svg>
     </button>
-    
+
+    <!-- 测试模态框 -->
+    <div id="test-modal" style="z-index: 1006;">
+        <div class="modal-header" id="test-modal-drag-handle">
+            <h2>测试控制面板</h2>
+            <button class="modal-close-button" id="close-test-modal">&times;</button>
+        </div>
+
+        <div class="tabs" data-modal="test">
+            <button class="tab-button active" data-tab="tab-media-frame">媒体框</button>
+            <button class="tab-button" data-tab="tab-test2">测试2</button>
+            <button class="tab-button" data-tab="tab-test3">测试3</button>
+        </div>
+
+        <div class="modal-scroll-container" data-modal="test">
+            <!-- 媒体框测试标签页 -->
+            <div id="tab-media-frame" class="tab-content active">
+                <div class="modal-section">
+                    <div class="section-title">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+                            <line x1="8" y1="21" x2="16" y2="21"></line>
+                            <line x1="12" y1="17" x2="12" y2="21"></line>
+                        </svg>
+                        媒体框控制
+                    </div>
+                    <div class="button-group">
+                        <button id="toggle-media-frame" class="control-button" style="position: static; width: auto; height: auto; padding: 10px 20px; margin-bottom: 10px; display: inline-flex; align-items: center;">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 8px;">
+                                <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+                                <line x1="8" y1="21" x2="16" y2="21"></line>
+                                <line x1="12" y1="17" x2="12" y2="21"></line>
+                            </svg>
+                            打开媒体框
+                        </button>
+                    </div>
+                </div>
+
+                <div class="modal-section">
+                    <div class="section-title">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"></path>
+                            <path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"></path>
+                        </svg>
+                        动画效果
+                    </div>
+                    <div class="button-group" style="display: flex; flex-wrap: wrap; gap: 8px;">
+                        <button class="animation-button active" data-animation="scale">缩放动画</button>
+                        <button class="animation-button" data-animation="rotate">旋转动画</button>
+                        <button class="animation-button" data-animation="slide">滑动动画</button>
+                        <button class="animation-button" data-animation="flip">翻转动画</button>
+                        <button class="animation-button" data-animation="bounce">弹性动画</button>
+                        <button class="animation-button" data-animation="fade">淡入动画</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 测试2标签页 -->
+            <div id="tab-test2" class="tab-content">
+                <div class="modal-section">
+                    <div class="section-title">测试2内容</div>
+                    <p>这里是测试2的内容</p>
+                </div>
+            </div>
+
+            <!-- 测试3标签页 -->
+            <div id="tab-test3" class="tab-content">
+                <div class="modal-section">
+                    <div class="section-title">测试3内容</div>
+                    <p>这里是测试3的内容</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 测试按钮 -->
+    <button id="test-button" data-ui="ui" style="position: fixed; top: 90px; left: 20px; width: 56px; height: 56px; border-radius: 50%; background-color: var(--primary-color); box-shadow: var(--box-shadow); cursor: pointer; z-index: 1002; display: flex; justify-content: center; align-items: center; border: none;">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>
+        </svg>
+    </button>
+
     <!-- 显示对话记录的按钮 -->
     <button id="show-chat-modal" data-ui="ui" style="padding: 16px;">
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-            <circle cx="7" cy="10" r="1"></circle>
-            <circle cx="12" cy="10" r="1"></circle>
-            <circle cx="17" cy="10" r="1"></circle>
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 16a2 2 0 0 1-2 2H7l-4 4V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+            <circle cx="7" cy="11" r="1"></circle>
+            <circle cx="12" cy="11" r="1"></circle>
+            <circle cx="17" cy="11" r="1"></circle>
         </svg>
     </button>
 
@@ -1915,76 +2949,25 @@
     <!-- 对话记录弹窗 -->
     <div class="chat-modal" id="chatModal">
         <div class="chat-modal-header" id="chatModalHeader">
-            灵澈对话框
+            灵澈数字人对话
         </div>
-        <div class="chat-modal-scroll-container" id="chatContainer">
-            <div class="chat-item">
-                <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='%234A90E2'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E" alt="AI" class="avatar">
-                <div class="chat-message">
-                    你好！我是智能助手，很高兴为你服务。有什么可以帮助你的吗？
-                </div>
-            </div>
-
-            <div class="chat-item user">
-                <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='%23FF6B6B'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='14' font-weight='bold'%3E用%3C/text%3E%3C/svg%3E" alt="User" class="avatar">
-                <div class="chat-message">
-                    请给我展示一些多媒体内容的例子
-                </div>
-            </div>
-
-            <div class="chat-item">
-                <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='%234A90E2'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E" alt="AI" class="avatar">
-                <div class="chat-message">
-                    <div class="rich-text">
-                        <h3>当然可以！这里是一些多媒体示例：</h3>
-                        <p><strong>图片示例：</strong></p>
-                    </div>
-                    <img src="./static/images/test/wttpssr.png" target="_blank" alt="示例图片">
-                    <div class="rich-text">
-                        <p><em>这是一个美丽的风景图片示例</em></p>
-                    </div>
-                </div>
-            </div>
-
-            <div class="chat-item">
-                <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='%234A90E2'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E" alt="AI" class="avatar">
-                <div class="chat-message">
-                    <div class="rich-text">
-                        <p><strong>音频播放器：</strong></p>
-                    </div>
-                    <div class="audio-player">
-                        <audio controls>
-                            <source src="data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhC0OT1/LJeywHJHfH8N2QQAkTXr" type="audio/wav">
-                            您的浏览器不支持音频播放。
-                        </audio>
-                    </div>
-                    <div class="rich-text">
-                        <p>这是一个音频文件示例</p>
-                    </div>
-                </div>
-            </div>
-
-            <div class="chat-item user">
-                <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='%23FF6B6B'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='14' font-weight='bold'%3E用%3C/text%3E%3C/svg%3E" alt="User" class="avatar">
-                <div class="chat-message">
-                    <div class="rich-text">
-                        <h3>很棒！</h3>
-                        <p>这些功能看起来都很不错，特别是可以自定义样式的功能。</p>
-                        <p><strong>谢谢你的演示！</strong></p>
-                    </div>
-                    <video controls>
-                        <source src="./static/videos/dogdog.mp4" type="video/mp4">
-                        您的浏览器不支持视频播放。
-                    </video>
-                </div>
-            </div>
-
-            <div class="chat-item">
-                <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='%234A90E2'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E" alt="AI" class="avatar">
-                <div class="chat-message">
-                    好好好好好
-                </div>
-            </div>
+        <div class="modal-scroll-container" id="chatContainer">
+            <!-- 消息内容 -->
+        </div>
+        <div class="chat-input-area">
+            <textarea 
+                id="chat-input"
+                placeholder="输入消息..." 
+                rows="1"
+                maxlength="500"
+            ></textarea>
+            <button type="button" class="btn-primary" style="margin: 0px; display: flex; align-items: center; justify-content: center;">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 6px; vertical-align: text-bottom;">
+                    <line x1="22" y1="2" x2="11" y2="13"/>
+                    <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+                </svg>
+                发送
+            </button>
         </div>
     </div>
 
@@ -1992,10 +2975,10 @@
     <div id="settings-modal">
         <div class="modal-header" id="drag-handle">
             <h2>数字人控制面板</h2>
-            <button class="close-button" id="close-modal">&times;</button>
+            <button class="modal-close-button" id="close-modal">&times;</button>
         </div>
 
-        <div class="tabs">
+        <div class="tabs" data-modal="settings">
             <button class="tab-button active" data-tab="tab-main">基础设置</button>
             <button class="tab-button" data-tab="tab-chat">对话框</button>
             <button class="tab-button" data-tab="tab-appearance">外观</button>
@@ -2004,7 +2987,7 @@
             <button class="tab-button" data-tab="tab-recognition">语音识别</button>
             <button class="tab-button" data-tab="tab-digitallive">数字直播</button>
         </div>
-        <div class="modal-scroll-container">
+        <div class="modal-scroll-container" data-modal="settings">
 
             <!-- 基础控制标签页 -->
             <div id="tab-main" class="tab-content active">
@@ -2061,7 +3044,7 @@
                             </svg>
                             建立连接
                         </button>
-                        <button id="disconnect-ws-btn" class="btn-warning">
+                        <button id="disconnect-ws-btn" class="btn-warning" style="display: none;">
                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 6px; vertical-align: text-bottom;">
                                 <rect x="6" y="4" width="4" height="16"></rect>
                                 <rect x="14" y="4" width="4" height="16"></rect>
@@ -2247,6 +3230,16 @@
                                 <input type="checkbox" id="hideHeaderSwitch">
                                 <span class="slider"></span>
                             </label>
+                        </div>
+                        <div class="info-box" style="background-color: #e3f2fd; padding: 12px; border-radius: 8px; margin-top: 16px;">
+                            <p style="margin: 0; font-size: 14px; color: #0d47a1;">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: text-bottom; margin-right: 6px;">
+                                    <circle cx="12" cy="12" r="10"></circle>
+                                    <line x1="12" y1="16" x2="12" y2="12"></line>
+                                    <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                                </svg>
+                                提示: 关闭时，只能通过标题栏拖动对话框。
+                            </p>
                         </div>
                     </div>
 
@@ -2463,12 +3456,12 @@
                         UI设置
                     </div>
                     <div class="form-group">
-                        <label for="uiAutoHideSwitch">启用自动隐藏UI控件</label>
-                        <div class="switch-container">
+                        <div class="settings-control">
                             <label class="switch">
                                 <input type="checkbox" id="uiAutoHideSwitch" checked>
                                 <span class="slider"></span>
                             </label>
+                            <span class="switch-value" for="uiAutoHideSwitch">启用自动隐藏UI控件</span>
                         </div>
                     </div>
                     <div class="form-group">
@@ -2533,8 +3526,8 @@
                     <div class="form-group">
                         <label for="bgColorPicker">抠像背景颜色</label>
                         <div class="color-preview">
-                            <input type="color" id="bgColorPicker" value="#31bc78">
-                            <input type="text" class="color-value" id="bgColorValue" value="#31bc78">
+                            <input type="color" id="bgColorPicker">
+                            <input type="text" class="color-value" id="bgColorValue">
                         </div>
                     </div>
                     <div class="form-group">
@@ -2559,7 +3552,7 @@
                 <div class="modal-section">
                     <div class="settings-label">显示性能信息——开发者选项</div>
                     <div class="settings-control">
-                        <label class="switch" style="margin-right: 10px;">
+                        <label class="switch">
                             <input type="checkbox" id="showPerformanceStats">
                             <span class="slider"></span>
                         </label>
@@ -2822,6 +3815,7 @@
                         <div class="range-container">
                             <input type="range" id="chatHeightSlider" min="20" max="100" value="60">
                             <input type="number" class="range-value" id="chatHeightValue" min="20" max="100" value="60">
+                            <span class="unit">%</span>
                         </div>
                     </div>
                 </div>
@@ -3035,7 +4029,7 @@
                     <div class="form-group">
                         <div style="display: flex; gap: 10px; margin-bottom: 15px;">
                             <input type="text" id="nb-live-path" class="input-field" style="flex: 1;" placeholder="请输入文件夹路径">
-                            <button id="browse-folder-btn" class="btn-secondary">
+                            <button id="browse-folder-btn" class="btn-secondary" style="margin: 0;">
                                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 5px; vertical-align: text-bottom;">
                                     <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
                                 </svg>

@@ -1,0 +1,1047 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>科技感媒体框架</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #0a0a0a, #1a1a2e, #16213e);
+            min-height: 100vh;
+            overflow: hidden;
+            position: relative;
+        }
+
+        /* 背景粒子效果 */
+        body::before {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: 
+                radial-gradient(2px 2px at 20px 30px, #00d4ff, transparent),
+                radial-gradient(2px 2px at 40px 70px, rgba(0, 212, 255, 0.3), transparent),
+                radial-gradient(1px 1px at 90px 40px, #00d4ff, transparent),
+                radial-gradient(1px 1px at 130px 80px, rgba(0, 212, 255, 0.3), transparent),
+                radial-gradient(2px 2px at 160px 30px, #00d4ff, transparent);
+            background-repeat: repeat;
+            background-size: 200px 100px;
+            animation: particleFloat 20s linear infinite;
+            pointer-events: none;
+            opacity: 0.6;
+        }
+
+        @keyframes particleFloat {
+            0% { transform: translate(0, 0); }
+            100% { transform: translate(-200px, -100px); }
+        }
+
+        .control-button {
+            position: fixed;
+            top: 30px;
+            right: 30px;
+            background: linear-gradient(135deg, #00d4ff, #0099cc);
+            border: none;
+            border-radius: 50px;
+            padding: 15px 25px;
+            color: white;
+            font-weight: 600;
+            cursor: pointer;
+            box-shadow: 0 8px 32px rgba(0, 212, 255, 0.3);
+            transition: all 0.3s ease;
+            z-index: 1001;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .control-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 12px 40px rgba(0, 212, 255, 0.5);
+            background: linear-gradient(135deg, #00e4ff, #00aadd);
+        }
+
+        .media-frame {
+            position: fixed;
+            width: 70vw;
+            height: 39.375vw;
+            max-width: 880px;
+            max-height: 495px;
+            min-width: 400px;
+            min-height: 225px;
+            background: transparent;  /* 改为完全透明 */
+            border-radius: 20px;
+            border: 2px solid rgba(0, 212, 255, 0.3);
+            backdrop-filter: blur(20px);
+            overflow: hidden; /* Changed from visible to hidden for clip-path animations */
+            transform-origin: center center;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+        }
+
+        .media-frame.active {
+            /* Default active state, specific transforms handled by anim classes */
+            opacity: 1;
+            visibility: visible;
+        }
+
+        /* 位置变化逻辑 */
+        .media-frame.position-left {
+            top: 90px;
+            left: 7%;
+        }
+
+        .media-frame.position-right {
+            top: 90px;
+            left: 17%;
+        }
+
+        /* 科技光晕效果 */
+        .media-frame::before {
+            content: '';
+            position: absolute;
+            top: -4px;
+            left: -4px;
+            right: -4px;
+            bottom: -4px;
+            background: linear-gradient(45deg, 
+                rgba(0, 212, 255, 0.2),
+                rgba(0, 150, 255, 0.1),
+                rgba(0, 212, 255, 0.2),
+                rgba(0, 150, 255, 0.1)
+            );
+            border-radius: 24px;
+            z-index: -1;
+            filter: blur(12px);
+            opacity: 0.8;
+        }
+
+        /* 脉动光环 */
+        .media-frame::after {
+            content: '';
+            position: absolute;
+            top: -10px;
+            left: -10px;
+            right: -10px;
+            bottom: -10px;
+            border: 1px solid rgba(0, 212, 255, 0.4);
+            border-radius: 30px;
+            z-index: -1;
+            animation: pulseRing 2s ease-in-out infinite;
+        }
+
+        @keyframes pulseRing {
+            0%, 100% { 
+                transform: scale(1);
+                opacity: 0.4;
+            }
+            50% { 
+                transform: scale(1.05);
+                opacity: 0.8;
+            }
+        }
+
+        /* 底部粒子瀑布效果 */
+        .media-frame .particle-cascade {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            pointer-events: none;
+            overflow: hidden;
+        }
+
+        .particle {
+            position: absolute;
+            width: 2px;
+            height: 2px;
+            background: rgba(0, 212, 255, 0.8);
+            border-radius: 50%;
+            animation: cascade 3s linear infinite;
+            box-shadow: 0 0 6px rgba(0, 212, 255, 0.8);
+            top: 0;
+        }
+
+        @keyframes cascade {
+            0% {
+                transform: translateY(0);
+                opacity: 0;
+            }
+            5% {
+                opacity: 1;
+            }
+            95% {
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(calc(100vh - 4px));
+                opacity: 0;
+            }
+        }
+
+        /* 角落扫描线效果 (commented out as per original) */
+        /* ... scan-line styles ... */
+
+        /* 数据流效果 */
+        .data-stream-right, .data-stream-left, .data-stream-top, .data-stream-bottom {
+            position: absolute;
+            opacity: 0; /* Initial state for animation */
+            transition: opacity 0.5s ease-in-out; /* Smooth fade for data streams */
+        }
+        .media-frame.active .data-stream-right,
+        .media-frame.active .data-stream-left,
+        .media-frame.active .data-stream-top,
+        .media-frame.active .data-stream-bottom {
+            opacity: 1; /* Fade in with frame activation */
+        }
+
+        .data-stream-right {
+            top: 0; right: 0; width: 1px; height: 100%;
+            background: linear-gradient(180deg, transparent 0%, rgba(0, 212, 255, 0.8) 20%, rgba(0, 212, 255, 0.4) 80%, transparent 100%);
+            animation: dataFlowDown 2s ease-in-out infinite;
+        }
+        .data-stream-left {
+            top: 0; left: 0; width: 1px; height: 100%;
+            background: linear-gradient(0deg, transparent 0%, rgba(0, 212, 255, 0.8) 20%, rgba(0, 212, 255, 0.4) 80%, transparent 100%);
+            animation: dataFlowUp 2s ease-in-out infinite;
+        }
+        .data-stream-top {
+            top: 0; left: 0; width: 100%; height: 1px;
+            background: linear-gradient(90deg, transparent 0%, rgba(0, 212, 255, 0.8) 20%, rgba(0, 212, 255, 0.4) 80%, transparent 100%);
+            animation: dataFlowRight 2s ease-in-out infinite;
+        }
+        .data-stream-bottom {
+            bottom: 0; left: 0; width: 100%; height: 1px;
+            background: linear-gradient(270deg, transparent 0%, rgba(0, 212, 255, 0.8) 20%, rgba(0, 212, 255, 0.4) 80%, transparent 100%);
+            animation: dataFlowLeft 2s ease-in-out infinite;
+        }
+
+        @keyframes dataFlowDown { 0%, 100% { transform: translateY(-100%); } 50% { transform: translateY(0); } }
+        @keyframes dataFlowUp { 0%, 100% { transform: translateY(100%); } 50% { transform: translateY(0); } }
+        @keyframes dataFlowRight { 0%, 100% { transform: translateX(-100%); } 50% { transform: translateX(0); } }
+        @keyframes dataFlowLeft { 0%, 100% { transform: translateX(100%); } 50% { transform: translateX(0); } }
+
+        .close-button {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            width: 32px;
+            height: 32px;
+            background: rgba(255, 0, 0, 0.1);
+            border: 2px solid rgba(255, 100, 100, 0.5);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 10;
+            transition: all 0.3s ease;
+            backdrop-filter: blur(10px);
+        }
+        .close-button:hover {
+            background: rgba(255, 0, 0, 0.3);
+            border-color: rgba(255, 100, 100, 0.8);
+            transform: scale(1.1);
+            box-shadow: 0 0 20px rgba(255, 100, 100, 0.6);
+        }
+        .close-button::before, .close-button::after {
+            content: ''; position: absolute; width: 16px; height: 2px;
+            background: #ff6b6b; border-radius: 1px;
+        }
+        .close-button::before { transform: rotate(45deg); }
+        .close-button::after { transform: rotate(-45deg); }
+
+        .media-content {
+            width: 100%; height: 100%; display: flex; align-items: center;
+            justify-content: center; position: relative; padding: 10px;
+            background: transparent;
+        }
+        .media-item {
+            width: 100%; height: 100%; object-fit: contain; border-radius: 20px;
+            box-shadow: none; background: transparent !important;
+            -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+        }
+        .media-item.fill { object-fit: cover; }
+        video.media-item, img.media-item {
+            background: transparent !important;
+            -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+        }
+        video.media-item::-webkit-media-controls,
+        video.media-item::-webkit-media-controls-panel,
+        video.media-item::-webkit-media-controls-background,
+        video.media-item::-webkit-media-controls-enclosure,
+        video.media-item::-webkit-media-controls-overlay-enclosure {
+            background: transparent !important;
+        }
+        video.media-item::-webkit-media-controls { border-radius: 0 0 20px 20px; }
+
+        .upload-zone {
+            width: 100%; height: 100%; display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            border: 3px dashed rgba(0, 212, 255, 0.3); border-radius: 15px;
+            cursor: pointer; transition: all 0.3s ease; position: relative;
+            overflow: hidden; background: transparent;
+        }
+        .upload-zone:hover {
+            border-color: rgba(0, 212, 255, 0.6); background: rgba(0, 212, 255, 0.05);
+            box-shadow: inset 0 0 30px rgba(0, 212, 255, 0.1);
+        }
+        .upload-zone.dragover {
+            border-color: #00d4ff; background: rgba(0, 212, 255, 0.1);
+            transform: scale(1.02);
+        }
+        .upload-icon {
+            width: 80px; height: 80px; margin-bottom: 20px; opacity: 0.7;
+            color: #00d4ff; filter: drop-shadow(0 0 10px rgba(0, 212, 255, 0.5));
+        }
+        .upload-text { color: rgba(255, 255, 255, 0.8); font-size: 18px; text-align: center; margin-bottom: 10px; }
+        .upload-hint { color: rgba(255, 255, 255, 0.5); font-size: 14px; text-align: center; }
+
+        /* Audio Player Styles */
+        .audio-player { /* ... existing styles ... */ }
+        .audio-player::before { /* ... existing styles ... */ }
+        @keyframes gridMove { /* ... existing styles ... */ }
+        .audio-visualizer { /* ... existing styles ... */ }
+        .audio-visualizer::before { /* ... existing styles ... */ }
+        @keyframes scannerMove { /* ... existing styles ... */ }
+        .bar { /* ... existing styles ... */ }
+        @keyframes pulse { /* ... existing styles ... */ }
+        .audio-controls { /* ... existing styles ... */ }
+        .audio-info { /* ... existing styles ... */ }
+        .audio-title { /* ... existing styles ... */ }
+        .audio-duration { /* ... existing styles ... */ }
+        .progress-container { /* ... existing styles ... */ }
+        .progress-bar { /* ... existing styles ... */ }
+        .progress-handle { /* ... existing styles ... */ }
+        .control-buttons { /* ... existing styles ... */ }
+        .play-button { /* ... existing styles ... */ }
+        .play-button::before { /* ... existing styles ... */ }
+        @keyframes buttonPulse { /* ... existing styles ... */ }
+        .play-icon, .pause-icon { /* ... existing styles ... */ }
+        .pause-icon::before, .pause-icon::after { /* ... existing styles ... */ }
+        .time-display { /* ... existing styles ... */ }
+        #fileInput { display: none; }
+
+        /* 移动端适配 */
+        @media (max-width: 768px) {
+            /* ... existing styles ... */
+        }
+
+        /* 动画按钮组样式 */
+        .animation-buttons {
+            position: fixed;
+            top: 90px;
+            right: 30px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 1001;
+        }
+        .animation-button {
+            background: rgba(0, 212, 255, 0.1);
+            border: 1px solid rgba(0, 212, 255, 0.3);
+            border-radius: 50px;
+            padding: 10px 20px;
+            color: white;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            backdrop-filter: blur(10px);
+            white-space: nowrap;
+        }
+        .animation-button:hover {
+            background: rgba(0, 212, 255, 0.2);
+            transform: translateX(-5px);
+        }
+        .animation-button.active {
+            background: linear-gradient(135deg, #00d4ff, #0099cc);
+            border-color: rgba(255, 255, 255, 0.3);
+            box-shadow: 0 4px 15px rgba(0, 212, 255, 0.3);
+        }
+
+        /* 动画类 */
+        /* Base active state for all animations (opacity and visibility) */
+        .media-frame.active {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        /* 默认缩放动画 */
+        .media-frame.anim-scale { transform: scale(0.6); }
+        .media-frame.anim-scale.active { transform: scale(1); }
+
+        /* 旋转动画 */
+        .media-frame.anim-rotate { transform: rotate(-180deg) scale(0.6); }
+        .media-frame.anim-rotate.active { transform: rotate(0) scale(1); }
+
+        /* 滑动动画 (from top) */
+        .media-frame.anim-slide { transform: translateY(-100px); }
+        .media-frame.anim-slide.active { transform: translateY(0); }
+
+        /* 翻转动画 (X-axis) */
+        .media-frame.anim-flip { transform: perspective(1000px) rotateX(-90deg); }
+        .media-frame.anim-flip.active { transform: perspective(1000px) rotateX(0); }
+
+        /* 弹性动画 */
+        .media-frame.anim-bounce {
+            transform: scale(0.3);
+            transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); /* Keep this for bounce */
+        }
+        .media-frame.anim-bounce.active {
+            transform: scale(1);
+            /* Reset to default transition timing if needed, or rely on general transition */
+        }
+        /* Ensure bounce has its specific timing, others use default */
+        .media-frame:not(.anim-bounce) {
+             transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+
+        /* 淡入动画 */
+        .media-frame.anim-fade { transform: scale(1); /* No visual transform, just opacity */ }
+        .media-frame.anim-fade.active { /* Opacity handled by .media-frame.active */ }
+
+        /* --- NEW ANIMATIONS --- */
+
+        /* 1. 滑动动画 (from left) */
+        .media-frame.anim-slide-from-left {
+            transform: translateX(-100vw); /* Start off-screen left */
+        }
+        .media-frame.anim-slide-from-left.active {
+            transform: translateX(0);
+        }
+
+        /* 2. Y轴翻转动画 */
+        .media-frame.anim-flip-y {
+            transform: perspective(1000px) rotateY(90deg);
+        }
+        .media-frame.anim-flip-y.active {
+            transform: perspective(1000px) rotateY(0deg);
+        }
+
+        /* 3. 中心展开/光圈动画 (Iris In) */
+        .media-frame.anim-iris-in {
+            clip-path: circle(0% at 50% 50%);
+            transform: scale(1); /* Ensure transform is part of transition if needed */
+        }
+        .media-frame.anim-iris-in.active {
+            clip-path: circle(150% at 50% 50%); /* 150% to cover corners well */
+            transform: scale(1);
+        }
+
+        /* 4. 角落展开动画 (Corner Grow) */
+        .media-frame.anim-corner-grow {
+            clip-path: polygon(0% 0%, 0% 0%, 0% 0%, 0% 0%); /* Start as a point at top-left */
+            transform: scale(1);
+        }
+        .media-frame.anim-corner-grow.active {
+            clip-path: polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%); /* Expand to full rect */
+            transform: scale(1);
+        }
+
+    </style>
+</head>
+<body>
+    <button class="control-button" onclick="toggleMediaFrame()">打开媒体框</button>
+
+    <div class="animation-buttons">
+        <button class="animation-button active" data-animation="scale" onclick="changeAnimation('scale')">缩放动画</button>
+        <button class="animation-button" data-animation="rotate" onclick="changeAnimation('rotate')">旋转动画</button>
+        <button class="animation-button" data-animation="slide" onclick="changeAnimation('slide')">滑动动画</button>
+        <button class="animation-button" data-animation="flip" onclick="changeAnimation('flip')">翻转动画</button>
+        <button class="animation-button" data-animation="bounce" onclick="changeAnimation('bounce')">弹性动画</button>
+        <button class="animation-button" data-animation="fade" onclick="changeAnimation('fade')">淡入动画</button>
+        <!-- New Animation Buttons -->
+        <button class="animation-button" data-animation="slide-from-left" onclick="changeAnimation('slide-from-left')">左侧滑入</button>
+        <button class="animation-button" data-animation="flip-y" onclick="changeAnimation('flip-y')">Y轴翻转</button>
+        <button class="animation-button" data-animation="iris-in" onclick="changeAnimation('iris-in')">中心展开</button>
+        <button class="animation-button" data-animation="corner-grow" onclick="changeAnimation('corner-grow')">角落展开</button>
+    </div>    
+
+    <div class="media-frame anim-scale" id="mediaFrame">
+        <div class="close-button" onclick="closeMediaFrame()"></div>
+        
+        <div class="particle-cascade"></div>
+        <div class="data-stream-left"></div>
+        <div class="data-stream-right"></div>
+        <div class="data-stream-top"></div>
+        <div class="data-stream-bottom"></div>
+        
+        <div class="media-content" id="mediaContent">
+            <!-- Content will be loaded here -->
+            <div class="upload-zone" onclick="document.getElementById('fileInput').click()">
+                <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="17,8 12,3 7,8"/>
+                    <line x1="12" y1="3" x2="12" y2="15"/>
+                </svg>
+                <div class="upload-text">拖拽文件到此处或点击上传</div>
+                <div class="upload-hint">支持图片、视频和音频文件</div>
+            </div>
+        </div>
+    </div>
+
+    <input type="file" id="fileInput" accept="image/*,video/*,audio/*" onchange="handleFileSelect(event)">
+
+    <script>
+        let currentAudio = null;
+        let isPlaying = false;
+        let animationFrame = null; // For audio visualizer
+        let positionToggle = false;
+        let particleInterval = null;
+        let currentAnimation = 'scale';
+        let isAnimating = false;
+
+        const ALL_ANIMATION_CLASSES = [
+            'anim-scale', 'anim-rotate', 'anim-slide', 'anim-flip', 
+            'anim-bounce', 'anim-fade', 'anim-slide-from-left',
+            'anim-flip-y', 'anim-iris-in', 'anim-corner-grow'
+        ];
+
+        function changeAnimation(animationType) {
+            const frame = document.getElementById('mediaFrame');
+            const buttons = document.querySelectorAll('.animation-button');
+            
+            frame.classList.remove(...ALL_ANIMATION_CLASSES);
+            frame.classList.add('anim-' + animationType);
+            currentAnimation = animationType;
+
+            // Special handling for bounce transition timing
+            if (animationType === 'bounce') {
+                frame.style.transitionTimingFunction = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
+            } else {
+                frame.style.transitionTimingFunction = 'cubic-bezier(0.4, 0, 0.2, 1)'; // Default
+            }
+
+            buttons.forEach(button => {
+                button.classList.toggle('active', button.dataset.animation === animationType);
+            });
+        }
+
+        function toggleMediaFrame() {
+            const frame = document.getElementById('mediaFrame');
+            const button = document.querySelector('.control-button');
+            
+            if (isAnimating && !frame.classList.contains('active')) return; // Prevent re-opening during closing animation
+            if (isAnimating && frame.classList.contains('active')) return; // Prevent re-closing during opening animation
+
+
+            if (frame.classList.contains('active')) {
+                closeMediaFrame();
+            } else {
+                isAnimating = true;
+                
+                frame.classList.remove('active');
+                frame.offsetHeight; // Force reflow
+
+                frame.classList.remove(...ALL_ANIMATION_CLASSES);
+                frame.classList.add('anim-' + currentAnimation);
+                
+                // Apply specific transition timing for bounce
+                if (currentAnimation === 'bounce') {
+                    frame.style.transitionTimingFunction = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
+                } else {
+                    frame.style.transitionTimingFunction = 'cubic-bezier(0.4, 0, 0.2, 1)';
+                }
+                
+                frame.classList.remove('position-left', 'position-right');
+                frame.classList.add(positionToggle ? 'position-right' : 'position-left');
+                
+                frame.offsetHeight; // Force reflow again
+                
+                requestAnimationFrame(() => {
+                    frame.classList.add('active');
+                    startParticleCascade();
+                });
+                
+                positionToggle = !positionToggle;
+                button.textContent = '关闭媒体框';
+
+                frame.addEventListener('transitionend', function handler() {
+                    isAnimating = false;
+                    // Reset to default transition timing if it was changed,
+                    // or let changeAnimation handle it for the next open.
+                    // It's generally better to set it right before animation.
+                    frame.removeEventListener('transitionend', handler);
+                }, { once: true });
+            }
+        }
+
+        function closeMediaFrame() {
+            const frame = document.getElementById('mediaFrame');
+            const button = document.querySelector('.control-button');
+            
+            if (isAnimating && !frame.classList.contains('active')) return; // Prevent re-closing if already closing
+            if (!frame.classList.contains('active')) return; // Do nothing if already closed
+
+            isAnimating = true;
+            frame.classList.remove('active'); // This triggers the reverse animation
+            button.textContent = '打开媒体框';
+            stopParticleCascade();
+            
+            if (currentAudio) {
+                currentAudio.pause();
+                isPlaying = false;
+                // Reset audio player UI if needed
+                const playButton = document.querySelector('.audio-player .play-button');
+                if (playButton) playButton.innerHTML = '<div class="play-icon"></div>';
+                const audioVisualizer = document.querySelector('.audio-player .audio-visualizer');
+                if (audioVisualizer) stopVisualization({ bars: audioVisualizer.querySelectorAll('.bar')});
+            }
+            
+            frame.addEventListener('transitionend', function handler() {
+                isAnimating = false;
+                // frame will have opacity 0 and visibility hidden due to .media-frame base styles
+                // No need to remove position classes, they define where it reappears.
+                frame.removeEventListener('transitionend', handler);
+            }, { once: true });
+        }
+
+        function startParticleCascade() {
+            const cascadeContainer = document.querySelector('.media-frame .particle-cascade');
+            if (!cascadeContainer) return;
+            
+            // Clear any existing particles from a previous open, if not cleared by stopParticleCascade
+            while (cascadeContainer.firstChild) {
+                cascadeContainer.removeChild(cascadeContainer.firstChild);
+            }
+
+            function createParticle() {
+                if (!document.getElementById('mediaFrame').classList.contains('active')) return; // Stop if frame closed
+                const particle = document.createElement('div');
+                particle.className = 'particle';
+                particle.style.left = Math.random() * 100 + '%';
+                
+                const duration = Math.random() * 2 + 2; // 2s to 4s for variety
+                particle.style.animationDuration = duration + 's';
+                particle.style.animationDelay = Math.random() * duration * 0.5 + 's'; // Stagger start times
+                
+                cascadeContainer.appendChild(particle);
+                
+                setTimeout(() => {
+                    if (particle.parentNode) {
+                        particle.remove();
+                    }
+                }, (duration + parseFloat(particle.style.animationDelay || 0)) * 1000); // Remove after animation + delay
+            }
+            
+            if (particleInterval) clearInterval(particleInterval); // Clear existing interval
+            particleInterval = setInterval(createParticle, 250); // Create a particle every 250ms
+            createParticle(); // Create one immediately
+        }
+
+        function stopParticleCascade() {
+            if (particleInterval) {
+                clearInterval(particleInterval);
+                particleInterval = null;
+            }
+            const cascadeContainer = document.querySelector('.media-frame .particle-cascade');
+            if (cascadeContainer) {
+                const particles = cascadeContainer.querySelectorAll('.particle');
+                particles.forEach(particle => particle.remove());
+            }
+        }
+
+        function handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (file) {
+                displayMedia(file);
+            }
+        }
+
+        function displayMedia(file) {
+            const mediaContent = document.getElementById('mediaContent');
+            const fileType = file.type.split('/')[0];
+
+            // Stop any current audio/video before loading new content
+            if (currentAudio) {
+                currentAudio.pause();
+                currentAudio = null;
+                isPlaying = false;
+                if (animationFrame) cancelAnimationFrame(animationFrame);
+            }
+            const existingVideo = mediaContent.querySelector('video');
+            if (existingVideo) existingVideo.pause();
+
+
+            mediaContent.innerHTML = ''; // Clear previous content
+
+            if (fileType === 'image') {
+                displayImage(file, mediaContent);
+            } else if (fileType === 'video') {
+                displayVideo(file, mediaContent);
+            } else if (fileType === 'audio') {
+                displayAudio(file, mediaContent);
+            } else {
+                 // Fallback to upload zone if file type is not supported
+                mediaContent.innerHTML = `
+                    <div class="upload-zone" onclick="document.getElementById('fileInput').click()">
+                        <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                            <polyline points="17,8 12,3 7,8"/>
+                            <line x1="12" y1="3" x2="12" y2="15"/>
+                        </svg>
+                        <div class="upload-text">文件类型不支持。请重新上传。</div>
+                        <div class="upload-hint">支持图片、视频和音频文件</div>
+                    </div>`;
+            }
+        }
+
+        function displayImage(file, container) {
+            const img = document.createElement('img');
+            img.className = 'media-item'; // Default to 'contain'
+            img.src = URL.createObjectURL(file);
+            img.onload = () => {
+                URL.revokeObjectURL(img.src);
+                const ratio = img.naturalWidth / img.naturalHeight;
+                // If image is wider than 16:9 or much taller, use 'contain'. Otherwise 'fill'.
+                if (ratio > (16/9 + 0.2) || ratio < (16/9 - 0.5) ) {
+                    img.classList.remove('fill'); // Ensure contain
+                } else {
+                    img.classList.add('fill');
+                }
+            };
+            container.appendChild(img);
+        }
+
+        function displayVideo(file, container) {
+            const video = document.createElement('video');
+            video.className = 'media-item'; // Default to 'contain'
+            video.src = URL.createObjectURL(file);
+            video.controls = true;
+            video.autoplay = false; // Set to false, user can play
+            
+            video.onloadedmetadata = () => {
+                URL.revokeObjectURL(video.src); // Revoke after metadata loaded
+                const ratio = video.videoWidth / video.videoHeight;
+                 if (ratio > (16/9 + 0.2) || ratio < (16/9 - 0.5) ) {
+                    video.classList.remove('fill');
+                } else {
+                    video.classList.add('fill');
+                }
+            };
+            container.appendChild(video);
+        }
+        
+        // Store audio player elements to manage them
+        let audioPlayerElements = {};
+
+        function displayAudio(file, container) {
+            const playerDiv = createAudioPlayer(file);
+            container.appendChild(playerDiv);
+        }
+
+        function createAudioPlayer(file) {
+            const playerDiv = document.createElement('div');
+            playerDiv.className = 'audio-player';
+            
+            const audio = document.createElement('audio');
+            audio.src = URL.createObjectURL(file);
+            // Do not revoke URL here, audio needs it to play. Revoke on close/new file.
+            currentAudio = audio; // Manage global currentAudio
+
+            const visualizer = document.createElement('div');
+            visualizer.className = 'audio-visualizer';
+            for (let i = 0; i < 60; i++) { // Reduced bars for performance/aesthetics
+                const bar = document.createElement('div');
+                bar.className = 'bar';
+                bar.style.animationDelay = `${i * 0.05}s`; // Faster ripple
+                bar.style.height = `10px`; // Start small
+                visualizer.appendChild(bar);
+            }
+
+            const controls = document.createElement('div');
+            controls.className = 'audio-controls';
+            
+            const audioInfo = document.createElement('div');
+            audioInfo.className = 'audio-info';
+            const audioTitle = document.createElement('div');
+            audioTitle.className = 'audio-title';
+            audioTitle.textContent = file.name.length > 30 ? file.name.substring(0,27)+"..." : file.name;
+            const audioDurationDisplay = document.createElement('div');
+            audioDurationDisplay.className = 'audio-duration';
+            audioDurationDisplay.textContent = '00:00 / 00:00';
+            audioInfo.appendChild(audioTitle);
+            audioInfo.appendChild(audioDurationDisplay);
+
+            const progressContainer = document.createElement('div');
+            progressContainer.className = 'progress-container';
+            const progressBar = document.createElement('div');
+            progressBar.className = 'progress-bar';
+            const progressHandle = document.createElement('div');
+            progressHandle.className = 'progress-handle';
+            progressContainer.appendChild(progressBar);
+            progressContainer.appendChild(progressHandle);
+
+            const controlButtonsDiv = document.createElement('div');
+            controlButtonsDiv.className = 'control-buttons';
+            const playButton = document.createElement('button');
+            playButton.className = 'play-button';
+            playButton.innerHTML = '<div class="play-icon"></div>';
+            
+            const timeDisplay = document.createElement('div');
+            timeDisplay.className = 'time-display';
+            const currentTimeSpan = document.createElement('span');
+            currentTimeSpan.textContent = '0:00';
+            const totalTimeSpan = document.createElement('span');
+            totalTimeSpan.textContent = '0:00';
+            timeDisplay.appendChild(currentTimeSpan);
+            timeDisplay.appendChild(totalTimeSpan);
+
+            controlButtonsDiv.appendChild(playButton);
+            controls.appendChild(audioInfo);
+            controls.appendChild(progressContainer);
+            controls.appendChild(timeDisplay); // Moved time display below progress bar
+            controls.appendChild(controlButtonsDiv); // Moved play button to bottom center
+
+            playerDiv.appendChild(visualizer);
+            playerDiv.appendChild(controls);
+            playerDiv.appendChild(audio); // Audio element is not visible but functional
+
+            // Store elements for this specific player instance
+            audioPlayerElements = {
+                audio: audio,
+                playButton: playButton,
+                progressContainer: progressContainer,
+                progressBar: progressBar,
+                progressHandle: progressHandle,
+                currentTimeSpan: currentTimeSpan,
+                totalTimeSpan: totalTimeSpan,
+                audioDurationDisplay: audioDurationDisplay,
+                visualizer: visualizer,
+                bars: Array.from(visualizer.querySelectorAll('.bar')),
+                isDraggingProgress: false
+            };
+
+            playButton.addEventListener('click', () => togglePlay(audioPlayerElements));
+            
+            progressHandle.addEventListener('mousedown', (e) => {
+                audioPlayerElements.isDraggingProgress = true;
+                document.addEventListener('mousemove', handleProgressDrag);
+                document.addEventListener('mouseup', stopProgressDrag);
+                e.preventDefault();
+            });
+
+            progressContainer.addEventListener('click', (e) => {
+                if (audioPlayerElements.isDraggingProgress) return;
+                handleProgressClick(e, audioPlayerElements);
+            });
+
+            audio.addEventListener('loadedmetadata', () => updateDuration(audioPlayerElements));
+            audio.addEventListener('timeupdate', () => updateProgress(audioPlayerElements));
+            audio.addEventListener('ended', () => {
+                isPlaying = false;
+                audioPlayerElements.playButton.innerHTML = '<div class="play-icon"></div>';
+                stopVisualization(audioPlayerElements);
+                // Reset progress to start
+                audioPlayerElements.progressBar.style.width = '0%';
+                audioPlayerElements.progressHandle.style.left = '0%';
+                audioPlayerElements.currentTimeSpan.textContent = formatTime(0);
+                audioPlayerElements.audioDurationDisplay.textContent = `${formatTime(0)} / ${formatTime(audio.duration || 0)}`;
+
+            });
+            audio.addEventListener('play', () => { isPlaying = true; startVisualization(audioPlayerElements); });
+            audio.addEventListener('pause', () => { isPlaying = false; stopVisualization(audioPlayerElements); });
+
+
+            return playerDiv;
+        }
+        
+        function handleProgressDrag(e) {
+            if (!audioPlayerElements.isDraggingProgress || !audioPlayerElements.audio.duration) return;
+            const rect = audioPlayerElements.progressContainer.getBoundingClientRect();
+            let percent = (e.clientX - rect.left) / rect.width;
+            percent = Math.max(0, Math.min(1, percent));
+            
+            const newTime = percent * audioPlayerElements.audio.duration;
+            audioPlayerElements.audio.currentTime = newTime;
+            // Update UI immediately during drag for responsiveness
+            const percentStr = `${percent * 100}%`;
+            audioPlayerElements.progressBar.style.width = percentStr;
+            audioPlayerElements.progressHandle.style.left = percentStr;
+            audioPlayerElements.currentTimeSpan.textContent = formatTime(newTime);
+            audioPlayerElements.audioDurationDisplay.textContent = `${formatTime(newTime)} / ${formatTime(audioPlayerElements.audio.duration)}`;
+        }
+
+        function stopProgressDrag() {
+            audioPlayerElements.isDraggingProgress = false;
+            document.removeEventListener('mousemove', handleProgressDrag);
+            document.removeEventListener('mouseup', stopProgressDrag);
+        }
+
+
+        function togglePlay(player) { // player is audioPlayerElements
+            if (!player.audio || isNaN(player.audio.duration)) return; // No audio loaded or ready
+            if (player.audio.paused || player.audio.ended) {
+                player.audio.play().catch(e => console.error("Error playing audio:", e));
+                player.playButton.innerHTML = '<div class="pause-icon"></div>';
+            } else {
+                player.audio.pause();
+                player.playButton.innerHTML = '<div class="play-icon"></div>';
+            }
+        }
+
+        function handleProgressClick(e, player) { // player is audioPlayerElements
+            if (!player.audio.duration) return;
+            const rect = player.progressContainer.getBoundingClientRect();
+            let percent = (e.clientX - rect.left) / rect.width;
+            percent = Math.max(0, Math.min(1, percent));
+            player.audio.currentTime = percent * player.audio.duration;
+        }
+
+        function updateDuration(player) { // player is audioPlayerElements
+            const duration = player.audio.duration;
+            if (isNaN(duration)) return;
+            const formattedDuration = formatTime(duration);
+            player.totalTimeSpan.textContent = formattedDuration;
+            player.audioDurationDisplay.textContent = `${formatTime(player.audio.currentTime)} / ${formattedDuration}`;
+        }
+
+        function updateProgress(player) { // player is audioPlayerElements
+             if (player.isDraggingProgress || !player.audio.duration) return;
+
+            const currentTime = player.audio.currentTime;
+            const duration = player.audio.duration;
+            const percent = (currentTime / duration) * 100;
+            
+            if (!isNaN(percent)) {
+                player.progressBar.style.width = `${percent}%`;
+                player.progressHandle.style.left = `${percent}%`;
+            }
+            
+            player.currentTimeSpan.textContent = formatTime(currentTime);
+            player.audioDurationDisplay.textContent = `${formatTime(currentTime)} / ${formatTime(duration)}`;
+        }
+
+        function startVisualization(player) { // player is audioPlayerElements
+            if (!player.bars || player.bars.length === 0) return;
+            
+            // Simple random visualization, not FFT based
+            function animateBars() {
+                if (!isPlaying || !document.body.contains(player.visualizer)) { // Check if player is still in DOM
+                     stopVisualization(player); // Ensure cleanup if visualizer removed
+                     return;
+                }
+                player.bars.forEach((bar, index) => {
+                    const height = Math.random() * (player.visualizer.clientHeight * 0.8) + (player.visualizer.clientHeight * 0.1); // 10% to 90% of height
+                    bar.style.height = `${height}px`;
+                    // Optional: Vary color or opacity slightly too
+                    // bar.style.opacity = `${0.5 + Math.random() * 0.5}`;
+                });
+                animationFrame = requestAnimationFrame(animateBars);
+            }
+            if (animationFrame) cancelAnimationFrame(animationFrame); // Clear previous frame
+            animateBars();
+        }
+
+        function stopVisualization(player) { // player is audioPlayerElements
+            if (animationFrame) {
+                cancelAnimationFrame(animationFrame);
+                animationFrame = null;
+            }
+            // Optionally reset bars to a low state
+            if (player.bars && player.bars.length > 0) {
+                player.bars.forEach(bar => {
+                    bar.style.height = '5px'; // Reset to a minimal height
+                    // bar.style.opacity = '0.5';
+                });
+            }
+        }
+
+        function formatTime(timeInSeconds) {
+            if (isNaN(timeInSeconds) || timeInSeconds < 0) return '0:00';
+            const minutes = Math.floor(timeInSeconds / 60);
+            const seconds = Math.floor(timeInSeconds % 60);
+            return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+        }
+
+        const mediaFrameContent = document.getElementById('mediaContent'); // Use this instead of querying uploadZone directly for drag/drop
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            mediaFrameContent.addEventListener(eventName, preventDefaults, false);
+            document.body.addEventListener(eventName, preventDefaults, false); // Prevent browser default for whole page
+        });
+        ['dragenter', 'dragover'].forEach(eventName => {
+            mediaFrameContent.addEventListener(eventName, highlightMediaContent, false);
+        });
+        ['dragleave', 'drop'].forEach(eventName => {
+            mediaFrameContent.addEventListener(eventName, unhighlightMediaContent, false);
+        });
+        
+        mediaFrameContent.addEventListener('drop', handleDrop, false);
+
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+        function highlightMediaContent() {
+            const uploadZone = mediaFrameContent.querySelector('.upload-zone');
+            if(uploadZone) uploadZone.classList.add('dragover');
+        }
+        function unhighlightMediaContent() {
+             const uploadZone = mediaFrameContent.querySelector('.upload-zone');
+            if(uploadZone) uploadZone.classList.remove('dragover');
+        }
+        function handleDrop(e) {
+            unhighlightMediaContent(); // Ensure unhighlight
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            if (files.length > 0) {
+                // Ensure media frame is open before displaying
+                const frame = document.getElementById('mediaFrame');
+                if (!frame.classList.contains('active') && !isAnimating) {
+                    toggleMediaFrame(); // Open it first
+                    // Wait for opening animation to roughly finish before displaying media
+                    // This is a simple timeout, could be tied to transitionend if more precision needed.
+                    setTimeout(() => displayMedia(files[0]), 600); 
+                } else if (frame.classList.contains('active')) {
+                    displayMedia(files[0]);
+                }
+            }
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && document.getElementById('mediaFrame').classList.contains('active')) {
+                closeMediaFrame();
+            }
+            // Space bar for play/pause if audio/video is focused or active
+            if (e.key === ' ' && currentAudio && document.activeElement !== document.getElementById('fileInput')) {
+                 const frame = document.getElementById('mediaFrame');
+                 if(frame.classList.contains('active') && frame.querySelector('.audio-player')){
+                    e.preventDefault(); // Prevent page scroll
+                    togglePlay(audioPlayerElements);
+                 }
+            }
+            // Consider video spacebar toggle too if a video element is present and focused
+        });
+
+        document.addEventListener('DOMContentLoaded', () => {
+            positionToggle = Math.random() > 0.5;
+            changeAnimation(currentAnimation); // Initialize with default animation style
+            // Ensure the default "Upload Zone" is present if no file is loaded
+            if (!mediaFrameContent.hasChildNodes() || mediaFrameContent.children.length === 0) {
+                mediaFrameContent.innerHTML = `
+                    <div class="upload-zone" onclick="document.getElementById('fileInput').click()">
+                        <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                            <polyline points="17,8 12,3 7,8"/>
+                            <line x1="12" y1="3" x2="12" y2="15"/>
+                        </svg>
+                        <div class="upload-text">拖拽文件到此处或点击上传</div>
+                        <div class="upload-hint">支持图片、视频和音频文件</div>
+                    </div>`;
+            }
+        });
+    </script>
+</body>
+</html>

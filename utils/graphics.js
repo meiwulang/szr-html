@@ -183,7 +183,7 @@ export function applyAntiAliasing(imageData, width, height, strength) {
  * @param {number} sampleRate - 采样率 (1 = 每个像素, 2 = 每隔1个像素, 等)
  * @returns {Object} 主要颜色的RGB值
  */
-export function detectDominantColor(ctx, width, height, sampleRate = 10) {
+export function detectDominantColor(ctx, width, height, sampleRate = 1) {
     const imageData = ctx.getImageData(0, 0, width, height);
     const data = imageData.data;
     
@@ -194,12 +194,12 @@ export function detectDominantColor(ctx, width, height, sampleRate = 10) {
     let maxCount = 0;
     let dominantColor = { r: 0, g: 0, b: 0 };
     
-    // 采样像素而不是处理每个像素
+    // 采样像素而不是处理每个像素，打印每次采样的像素的rgb值
     for (let i = 0; i < data.length; i += 4 * sampleRate) {
-        // 量化RGB值
-        const r = Math.floor(data[i] / quantizationLevel) * quantizationLevel;
-        const g = Math.floor(data[i + 1] / quantizationLevel) * quantizationLevel;
-        const b = Math.floor(data[i + 2] / quantizationLevel) * quantizationLevel;
+        // 量化RGB值，改为直接统计rgb值
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
         
         const colorKey = `${r}-${g}-${b}`;
         

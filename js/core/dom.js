@@ -22,6 +22,22 @@ function cacheElements() {
     // ----- 测试按钮
     elements.testMediaPlayerButton = document.getElementById('test-media-player-btn');
     elements.testChatMediaButton = document.getElementById('test-chat-media');
+    // ----- 媒体框相关元素 -----
+    elements.mediaFrame = document.getElementById('mediaFrame');
+    elements.mediaContent = document.getElementById('mediaContent');
+    elements.fileInput = document.getElementById('fileInput');
+    elements.uploadZone = document.querySelector('.upload-zone');
+    elements.mediaFrameCloseButton = document.getElementById('mediaFrameCloseButton');
+    elements.mediaRemoveButton = document.getElementById('mediaRemoveButton');
+    elements.animationButtons = document.querySelectorAll('.animation-button');
+    elements.particleCascade = document.querySelector('.particle-cascade');
+    // 数据流效果元素
+    elements.dataStreamLeft = elements.mediaFrame?.querySelector('.data-stream-left');
+    elements.dataStreamRight = elements.mediaFrame?.querySelector('.data-stream-right');
+    elements.dataStreamTop = elements.mediaFrame?.querySelector('.data-stream-top');
+    elements.dataStreamBottom = elements.mediaFrame?.querySelector('.data-stream-bottom');
+    // 动画按钮组
+    elements.animationButtons = document.querySelectorAll('.animation-button');
     // ----- 语音识别 ifream
     elements.asrIframe = document.getElementById('asr-iframe');
     // ----- 状态元素
@@ -63,7 +79,7 @@ function cacheElements() {
     elements.disconWsButton = document.getElementById('disconnect-ws-btn');
     // 3.对话控制，发送对话
     elements.echoForm = document.getElementById('echo-form'); // 对话发送表单
-    elements.sendMessageButton = elements.echoForm ? elements.echoForm.querySelector('button[type="button"]') : null;
+    elements.sendMessageButtonInSettingsModal = elements.echoForm.querySelector('button[type="button"]');
     elements.messageInput = document.getElementById('message');
     elements.interruptToggle = document.getElementById('interrupt-toggle');
     elements.messageTypeSelect = document.getElementById('message-type-select');
@@ -72,6 +88,8 @@ function cacheElements() {
     elements.submitConfigButton = document.getElementById('submit-config');
     // --- (2) 对话框面板
     elements.chatModal = document.getElementById('chatModal');
+    elements.chatInput = document.getElementById('chat-input');
+    elements.sendMessageButtonInChatModal = elements.chatModal.querySelector('button[type="button"]');
     elements.themeButtons = document.getElementById('theme-buttons');
     // 查询所有themeButtons的子标签为button的元素
     elements.themeButtonsBtns = elements.themeButtons.querySelectorAll('button');
@@ -128,7 +146,7 @@ function cacheElements() {
     elements.digitalHumanPositionModeSelect = document.getElementById('digitalHumanPositionMode');  // 播放媒体时数字人缩小后位置模式
     elements.digitalHumanWidthSlider = document.getElementById('digitalHumanWidthSlider');  // 缩小后的数字人宽度滑动条
     elements.digitalHumanWidthValue = document.getElementById('digitalHumanWidthValue');  // 缩小后的数字人宽度输入框
-    elements.setCurrentWidthButton = document.getElementById('setCurrentWidthButton');  // “使用当前宽度”按钮
+    elements.setCurrentWidthButton = document.getElementById('setCurrentWidthButton');  // "使用当前宽度"按钮
     elements.xOffsetSlider = document.getElementById('xOffsetSlider');  // 数字人 XY 轴位置
     elements.xOffsetValue = document.getElementById('xOffsetValue');
     elements.yOffsetSlider = document.getElementById('yOffsetSlider');
@@ -192,6 +210,16 @@ function cacheElements() {
     elements.successToast = document.getElementById('success-toast');
     elements.toastMessage = document.getElementById('toast-message');
     elements.submitNbPath = document.getElementById('submit-nb-path');
+
+    // ----- 测试按钮及测试模态框 -----
+    elements.testButton = document.getElementById('test-button');
+    elements.testModal = document.getElementById('test-modal');
+    elements.testModalHeader = document.getElementById('test-modal-drag-handle');
+    elements.closeTestModalButton = document.getElementById('close-test-modal');
+    elements.fileInput = document.getElementById('fileInput');
+    elements.toggleMediaFrame = document.getElementById('toggle-media-frame');
+    elements.mediaFrameCloseButton = document.getElementById('mediaFrameCloseButton');
+    elements.animationButtons = document.querySelectorAll('.animation-button');
 }
 
 // 设置元素的 innerHTML 内容

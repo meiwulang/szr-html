@@ -37,6 +37,7 @@ document.addEventListener('DOMContentLoaded', function() {
         console.log("已监听到窗口大小变化，重新居中数字人canvas");
         centerCanvasInContainer();
         windowResizeHandler(els.settingsModal);
+
     });
     //#endregion
 
@@ -86,6 +87,9 @@ document.addEventListener('DOMContentLoaded', function() {
         previousLeft: 0,
         previousTop: 0
     };
+    // 添加一个变量来跟踪上一次的尺寸
+    let lastDisplayWidth = 0;
+    let lastDisplayHeight = 0;
 
     // let audioDelay = 0; // 音频延迟，不成熟，取消使用
 
@@ -164,6 +168,36 @@ document.addEventListener('DOMContentLoaded', function() {
     let chatModalOpacity = 0.95;
     let containerOpacity = 0.95;
     let messageOpacity = 0.95;
+    let chatInputValue = null;
+    
+    // ----- 聊天消息处理相关变量 -----
+    let currentStreamId = null;        // 当前流式消息ID
+    let currentStreamContainer = null; // 当前流式消息容器
+    let lastUserMessageTime = null;    // 最后用户消息时间
+    let lastMessageContent = null;     // 最后消息内容
+    const STREAM_TIMEOUT = 30000;      // 流式消息超时时间（毫秒）
+
+    // 测试模态框相关变量
+    let testModalOffset = {
+        x: 0,
+        y: 0
+    };
+    let testModalSize = {
+        width: 0,
+        height: 0
+    };
+    
+    let currentAudio = null;
+    let isMediaPlaying = false;
+    let animationFrame = null;
+    let positionToggle = Math.random() > 0.5;
+    let particleInterval = null;
+    let currentAnimation = 'scale';
+    let isAnimating = false;
+
+    const SYSTEM_AVATAR = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='%234A90E2'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E`;
+    const USER_AVATAR = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='%23FF6B6B'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='14' font-weight='bold'%3E用%3C/text%3E%3C/svg%3E`;
+
     // 存储原始RGB颜色值
     let originalModalRGB = '255, 255, 255';
     let originalHeaderRGB = '74, 144, 226';
@@ -444,8 +478,22 @@ document.addEventListener('DOMContentLoaded', function() {
         els.stopButton.style.display = 'inline-block';
 
         await negotiate();
+
+        // 显示canvas
+        els.canvas.classList.add('show');
         
         getDHPersonaText();
+
+        // 添加系统消息
+        addSystemMessage('你好，我是飞鼠灵澈数字人，很高兴为你服务。有什么可以帮助你的吗？可以随时向我提问哦。');
+
+        // 连接DHWS
+        try {
+            await connectDigitalHuman();
+        } catch (error) {
+            console.error('连接DHWS失败:', error);
+            showToast('连接DHWS失败: ' + error.message, 'error');
+        }
 
         // 连接OC服务器
         try {
@@ -492,6 +540,9 @@ document.addEventListener('DOMContentLoaded', function() {
             webgl.gl.clearColor(0.0, 0.0, 0.0, 0.0); // 设置清除颜色为透明
             webgl.gl.clear(webgl.gl.COLOR_BUFFER_BIT); // 清除颜色缓冲区
         }
+
+        // 隐藏canvas
+        els.canvas.classList.remove('show');
 
         // 关闭WebRTC连接
         webrtc.closeConnection(pc, els.videoElement, els.audioElement);
@@ -554,16 +605,22 @@ document.addEventListener('DOMContentLoaded', function() {
         const canvas = els.canvas;
         
         // 检查尺寸是否需要更新
-        const sizeChanged = canvas.width !== renderWidth || 
-                           canvas.height !== renderHeight || 
-                           canvas.style.width !== displayWidth + 'px' || 
-                           canvas.style.height !== displayHeight + 'px';
+        const sizeChanged = (canvas.width !== renderWidth || 
+                            canvas.height !== renderHeight || 
+                            parseInt(canvas.style.width) !== displayWidth || 
+                            parseInt(canvas.style.height) !== displayHeight ||
+                            lastDisplayWidth !== displayWidth ||
+                            lastDisplayHeight !== displayHeight);
 
         // const offsetChanged = canvas.style.left !== dhOffset.x + 'px' || 
         //                      canvas.style.top !== dhOffset.y + 'px';
         
         // 更新渲染尺寸和显示尺寸
         if (sizeChanged) {
+            // 更新跟踪变量
+            lastDisplayWidth = displayWidth;
+            lastDisplayHeight = displayHeight;
+
             // 获取当前位置，用于保持中心点不变
             const currentLeft = canvas.style.left ? parseInt(canvas.style.left) : 0;
             const currentTop = canvas.style.top ? parseInt(canvas.style.top) : 0;
@@ -577,12 +634,12 @@ document.addEventListener('DOMContentLoaded', function() {
             const newTop = currentTop - (heightDiff / 2);
             
             // 直接设置渲染尺寸
-        canvas.width = renderWidth;
-        canvas.height = renderHeight;
+            canvas.width = renderWidth;
+            canvas.height = renderHeight;
             
             // 更新显示尺寸
-        canvas.style.width = displayWidth + 'px';
-        canvas.style.height = displayHeight + 'px';
+            canvas.style.width = displayWidth + 'px';
+            canvas.style.height = displayHeight + 'px';
             
             // 保持中心点不变
             canvas.style.left = Math.round(newLeft) + 'px';
@@ -625,7 +682,11 @@ document.addEventListener('DOMContentLoaded', function() {
             
             // 使用优化的背景颜色检测方法
             bgColorRGB = detectDominantColor(tempCtx, renderWidth, renderHeight);
+            // 更新 inputBgColorHex
             inputBgColorHex = rgbToHex(bgColorRGB.r, bgColorRGB.g, bgColorRGB.b);
+            // 更新 bgColorPicker 和 bgColorValue 的值
+            els.bgColorPicker.value = inputBgColorHex;
+            els.bgColorValue.value = inputBgColorHex;
             isFirstFrame = false;
         } else {
             // 每帧都更新背景颜色，确保实时反映用户的颜色选择
@@ -663,6 +724,17 @@ document.addEventListener('DOMContentLoaded', function() {
                     },
                     onMessage: (data) => {
                         console.log('收到数字人消息:', data);
+                        // 添加数字人消息到聊天窗口
+                        const messageData = data.data;
+                        if (messageData.type === 'text' && messageData.url) {
+                            // 检查是否是流式消息的开始
+                            handleSystemStream(messageData.url);
+                        } else if (messageData.type === 'video' && messageData.url) {
+                        } else if (messageData.type === 'image' && messageData.url) {
+                        } else if (messageData.type === 'music' && messageData.url) {
+                            addAndPlayBackgroundMusic(messageData);
+                        } else if (messageData.type === 'ppt' && messageData.url) {
+                        }
                     }
                 });
             }
@@ -699,7 +771,15 @@ document.addEventListener('DOMContentLoaded', function() {
                     },
                     onMessage: (data) => {
                         console.log('收到远程控制消息:', data);
-                        updateOCStatusHTML(`<span style="color: blue;">收到远控消息: ${data.data.message}</span>`);
+                        const ocMessageData = data.data;
+                        console.log('远程控制消息数据:', ocMessageData);
+                        // updateOCStatusHTML(`<span style="color: blue;">收到远控消息: ${data.data.message}</span>`);
+                        if (ocMessageData.type === 'connected') {
+                            const clientId = ocMessageData.client_id;
+                            console.log('远程控制客户端ID:', clientId);
+                            // 更新UI
+                            updateOCStatusHTML(`<span style="color: blue;">本机远控ID: <p style="margin: 0px;">${clientId}</p></span>`);
+                        }
                     }
                 });
             }
@@ -766,21 +846,20 @@ document.addEventListener('DOMContentLoaded', function() {
                 };
 
                 // 获取聊天内容
-                const chatContent = document.getElementById('chat-content');
-                if (chatContent) {
-                    // 保存聊天记录
-                    const chatItems = chatContent.querySelectorAll('.chat-item');
-                    chatItems.forEach(item => {
-                        const isSender = item.classList.contains('sender');
-                        const messageDiv = item.querySelector('div:not(img)');
-                        const message = messageDiv ? messageDiv.textContent : '';
+                // if (els.chatContainer) {
+                //     // 保存聊天记录
+                //     const chatItems = els.chatContainer.querySelectorAll('.chat-item');
+                //     chatItems.forEach(item => {
+                //         const isSender = item.classList.contains('sender');
+                //         const messageDiv = item.querySelector('div:not(img)');
+                //         const message = messageDiv ? messageDiv.textContent : '';
 
-                        sessionData.messages.push({
-                            text: message,
-                            isSender
-                        });
-                    });
-                }
+                //         sessionData.messages.push({
+                //             text: message,
+                //             isSender
+                //         });
+                //     });
+                // }
 
                 // 将会话数据保存到localStorage
                 localStorage.setItem('lastSessionData', JSON.stringify(sessionData));
@@ -800,7 +879,11 @@ document.addEventListener('DOMContentLoaded', function() {
         return true;
     }
 
-    function clearMessageInput() {
+    function clearInChatMessageInput() {
+        els.chatInput.value = '';
+    }
+
+    function clearInSettingMessageInput() {
         els.messageInput.value = '';
     }
 
@@ -808,13 +891,12 @@ document.addEventListener('DOMContentLoaded', function() {
         els.nbLivePathInput.value = '';
     }
 
-
     // 处理消息发送逻辑
-    async function handleMessageSend() {
+    async function handleMessageSend(message) {
         console.log('正在处理消息发送...');
         
         // 从UI模块获取输入值
-        const message = els.messageInput.value;
+        // const message = els.messageInput.value;
 
         if (!message.trim()) return; // 不发送空消息
         
@@ -837,12 +919,8 @@ document.addEventListener('DOMContentLoaded', function() {
             // }
             
             // 发送消息到后端
-            const res = await sendChatMessageToServer(message, type, sessionId, interrupt);
+            return await sendChatMessageToServer(message, type, sessionId, interrupt);
 
-            if (res.code === 0) {
-                // 清空输入框
-                clearMessageInput();
-            }
         }
     }
 
@@ -1135,7 +1213,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 const startY = e.clientY;
                 const startMarginLeft = parseInt(mediaElement.style.marginLeft || '0');
                 const startMarginTop = parseInt(mediaElement.style.marginTop || '0');
-                
+
                 // 获取元素和窗口尺寸
                 const elementRect = mediaElement.getBoundingClientRect();
                 const elementWidth = elementRect.width;
@@ -1253,49 +1331,49 @@ document.addEventListener('DOMContentLoaded', function() {
         });
         
         // 添加键盘事件监听，用于微调位置
-        document.addEventListener('keydown', function(e) {
-            // 只有在Alt键按下且背景容器获得焦点时处理方向键
-            if (isAltPressed && document.activeElement === container) {
-                const step = 10; // 每次移动的像素数
-                let offsetX = parseInt(mediaElement.style.marginLeft || '0');
-                let offsetY = parseInt(mediaElement.style.marginTop || '0');
+        // document.addEventListener('keydown', function(e) {
+        //     // 只有在Alt键按下且背景容器获得焦点时处理方向键
+        //     if (isAltPressed && document.activeElement === container) {
+        //         const step = 10; // 每次移动的像素数
+        //         let offsetX = parseInt(mediaElement.style.marginLeft || '0');
+        //         let offsetY = parseInt(mediaElement.style.marginTop || '0');
                 
-                switch (e.key) {
-                    case 'ArrowLeft':
-                        offsetX -= step;
-                        break;
-                    case 'ArrowRight':
-                        offsetX += step;
-                        break;
-                    case 'ArrowUp':
-                        offsetY -= step;
-                        break;
-                    case 'ArrowDown':
-                        offsetY += step;
-                        break;
-                    case 'r': // 重置位置和缩放
-                        offsetX = initialState.offsetX;
-                        offsetY = initialState.offsetY;
-                        mediaElement.style.transform = `scale(${initialState.scale})`;
-                        if (els.bgScaleSlider && els.bgScaleValue) {
-                            bgScale = updateSliderAndInput(els.bgScaleSlider, els.bgScaleValue, 100);
-                        }
-                        break;
-                    default:
-                        return; // 不处理其他按键
-                }
+        //         switch (e.key) {
+        //             case 'ArrowLeft':
+        //                 offsetX -= step;
+        //                 break;
+        //             case 'ArrowRight':
+        //                 offsetX += step;
+        //                 break;
+        //             case 'ArrowUp':
+        //                 offsetY -= step;
+        //                 break;
+        //             case 'ArrowDown':
+        //                 offsetY += step;
+        //                 break;
+        //             case 'r': // 重置位置和缩放
+        //                 offsetX = initialState.offsetX;
+        //                 offsetY = initialState.offsetY;
+        //                 mediaElement.style.transform = `scale(${initialState.scale})`;
+        //                 if (els.bgScaleSlider && els.bgScaleValue) {
+        //                     bgScale = updateSliderAndInput(els.bgScaleSlider, els.bgScaleValue, 100);
+        //                 }
+        //                 break;
+        //             default:
+        //                 return; // 不处理其他按键
+        //         }
                 
-                // 应用新位置
-                mediaElement.style.marginLeft = `${offsetX}px`;
-                mediaElement.style.marginTop = `${offsetY}px`;
+        //         // 应用新位置
+        //         mediaElement.style.marginLeft = `${offsetX}px`;
+        //         mediaElement.style.marginTop = `${offsetY}px`;
                 
-                // 更新UI控件
-                bgOffset.x = updateSliderAndInput(els.bgXOffsetSlider, els.bgXOffsetValue, offsetX);
-                bgOffset.y = updateSliderAndInput(els.bgYOffsetSlider, els.bgYOffsetValue, offsetY);
+        //         // 更新UI控件
+        //         bgOffset.x = updateSliderAndInput(els.bgXOffsetSlider, els.bgXOffsetValue, offsetX);
+        //         bgOffset.y = updateSliderAndInput(els.bgYOffsetSlider, els.bgYOffsetValue, offsetY);
                 
-                e.preventDefault();
-            }
-        });
+        //         e.preventDefault();
+        //     }
+        // });
         
         // 初始化UI控件状态
         bgScale = updateSliderAndInput(els.bgScaleSlider, els.bgScaleValue, 100);
@@ -1396,7 +1474,175 @@ document.addEventListener('DOMContentLoaded', function() {
         event.target.value = '';
     }
 
+    // 消息框添加逻辑
+    /**
+     * 添加消息到聊天框
+     * @param {HTMLElement} container 消息容器
+     * @param {string} content 消息内容
+     * @param {boolean} isSystem 是否为系统消息
+     * @param {string} position 消息位置 ('left' 或 'right')
+     * @param {boolean} isStream 是否为流式消息
+     * @returns {HTMLElement} 消息容器
+     */
+    function addChatMessage(container, content, isSystem = true, position = 'right', isStream = false) {
+        // 如果是流式消息
+        if (isStream) {
+            // 如果已有当前流式消息容器且未超时，则追加内容
+            if (currentStreamContainer && !isStreamTimeout()) {
+                appendToMessage(currentStreamContainer, content);
+                return currentStreamContainer;
+            }
+            // 如果没有容器或已超时，创建新的流式消息
+            currentStreamContainer = createNewChatMessage(content, isSystem, position, true);
+            return currentStreamContainer;
+        }
+
+        // 如果是用户消息，重置流式消息状态
+        if (!isSystem) {
+            resetStreamState();
+        }
+        
+        // 创建新的普通消息
+        return createNewChatMessage(content, isSystem, position, false);
+    }
+
+    /**
+     * 检查流式消息是否超时
+     */
+    function isStreamTimeout() {
+        if (!currentStreamId) return false;
+        const now = Date.now();
+        return (now - lastUserMessageTime) > STREAM_TIMEOUT;
+    }
+
+    /**
+     * 创建新的聊天消息
+     */
+    function createNewChatMessage(content, isSystem, position, isStream) {
+        // 创建外层容器
+        const chatItem = document.createElement('div');
+        chatItem.className = `chat-item${!isSystem ? ' user' : ''}`;
+
+        // 创建头像
+        const avatar = document.createElement('img');
+        avatar.src = isSystem ? SYSTEM_AVATAR : USER_AVATAR;
+        avatar.alt = isSystem ? 'AI' : 'User';
+        avatar.className = 'avatar';
+        
+        // 创建消息容器
+        const messageDiv = document.createElement('div');
+        messageDiv.className = 'chat-message';
+        if (isStream) {
+            messageDiv.classList.add('stream');
+            currentStreamId = Date.now().toString();
+        }
+        messageDiv.innerHTML = content;
+
+        // 为消息中的所有图片添加点击事件（排除头像）
+        const images = messageDiv.getElementsByTagName('img');
+        Array.from(images).forEach(image => {
+            // 确保不是头像
+            if (!image.classList.contains('avatar')) {
+                image.style.cursor = 'pointer';
+                image.addEventListener('click', (event) => {
+                    const imageSrc = event.target.src;
+                    els.imagePreview.src = imageSrc;
+                    els.imagePreviewModal.style.display = 'flex';
+                });
+            }
+        });
+
+        // 组装消息
+        chatItem.appendChild(avatar);
+        chatItem.appendChild(messageDiv);
+        
+        // 插入到聊天内容区
+        if (position === 'right') {
+            els.chatContainer.appendChild(chatItem);
+        } else {
+            els.chatContainer.insertBefore(chatItem, els.chatContainer.firstChild);
+        }
+        
+        // 更新最后消息内容
+        lastMessageContent = content;
+        
+        // 滚动到最新消息
+        scrollToLatestMessage();
+        
+        return messageDiv;
+    }
+
+    /**
+     * 添加内容到现有消息
+     */
+    function appendToMessage(container, content) {
+        if (!container) return;
+        container.innerHTML += content;
+        scrollToLatestMessage();
+    }
+
+    /**
+     * 添加系统消息的快捷方法
+     */
+    function addSystemMessage(content, position = 'right') {
+        // 系统消息不重置流式状态
+        return addChatMessage(null, content, true, position, false);
+    }
+
+    /**
+     * 添加用户消息的快捷方法
+     */
+    function addUserMessage(content, position = 'right') {
+        lastUserMessageTime = Date.now();
+        // 用户消息会重置流式状态
+        resetStreamState();
+        return addChatMessage(null, content, false, position, false);
+    }
+
+    /**
+     * 添加流式消息的快捷方法
+     */
+    function addStreamMessage(content, container = null, position = 'right') {
+        return addChatMessage(container, content, true, position, true);
+    }
+
+    /**
+     * 处理系统流式消息
+     */
+    function handleSystemStream(content) {
+        if (!currentStreamId) {
+            // 创建新的流式消息
+            currentStreamContainer = addSystemMessage(content);
+            currentStreamId = Date.now().toString();
+        } else {
+            // 追加到当前流式消息
+            if (currentStreamContainer) {
+                appendToMessage(currentStreamContainer, content);
+            } else {
+                // 如果丢失了容器引用，创建新消息
+                addSystemMessage(content);
+            }
+        }
+        return currentStreamContainer;
+    }
+
+    /**
+     * 重置流式消息状态
+     */
+    function resetStreamState() {
+        currentStreamId = null;
+        currentStreamContainer = null;
+    }
+
+    /**
+     * 滚动到最新消息
+     */
+    function scrollToLatestMessage() {
+        els.chatContainer.scrollTop = els.chatContainer.scrollHeight;
+    }
+
     //#region UI 工具方法
+
     /**
      * 添加拖动事件处理
      * @param {HTMLElement} element - 需要拖动的DOM元素主体
@@ -1650,13 +1896,19 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // 添加拖动事件处理
     /**
-     * @param element: 需要添加拖动事件的元素
-     * @param offsets: 偏移量
-     * @param size: 尺寸
-     * @param isResize: 是否需要缩放
-     * @param changeOffsetElement: 需要更新偏移量的元素
+     * 为指定元素添加拖动和（可选）缩放功能。
+     *
+     * @param {HTMLElement} element - 需要添加拖动事件的 HTML 元素。
+     * @param {{ x: number, y: number }} offsets - 拖动起始的偏移量，包含 x 和 y 坐标。
+     * @param {{ width: number, height: number }} size - 元素的初始尺寸（宽度和高度），用于缩放计算。
+     * @param {boolean} isResize - 是否启用缩放功能。如果为 true，将允许调整元素大小。
+     * @param {HTMLElement} [changeOffsetElement] - 需要同步更新偏移量样式的元素（如外层容器），可选参数。
+     *
+     * @example
+     * const el = document.getElementById('draggable');
+     * addDragEvents(el, { x: 0, y: 0 }, { width: 200, height: 100 }, true, document.getElementById('container'));
      */
-    function addResizeEventHandle(element, offsets, size, isResize = () => true, changeOffsetElement, handleSize = 20,  disableElementsWhileResizing = []) {
+    function addResizeEventHandle(element, offsets, size, checkBoundary = true, isResize = () => true, changeOffsetElement, handleSize = 20,  disableElementsWhileResizing = []) {
         const isResizeFn = typeof isResize === 'function' ? isResize : () => isResize;
     
         if (!element || !offsets || !size) {
@@ -1851,48 +2103,64 @@ document.addEventListener('DOMContentLoaded', function() {
             if (!handleDirection) return;
 
             requestAnimationFrame(() => {
-                // 如果在动画帧执行前已经停止拖动，则不执行更新
                 if (!isDragging) return;
-
+            
                 const dx = e.clientX - startX;
                 const dy = e.clientY - startY;
-                
+            
                 let newWidth = startWidth;
                 let newHeight = startHeight;
                 let newLeft = startLeft;
                 let newTop = startTop;
-
-                // 使用保存的handleDirection而不是currentHandle
+            
+                const boundary = element.parentElement || document.documentElement;
+                const boundaryRect = boundary.getBoundingClientRect();
+            
+                // 计算缩放后的位置和大小
                 if (handleDirection.includes('e')) {
                     newWidth = Math.max(minWidth, startWidth + dx);
                 }
                 if (handleDirection.includes('w')) {
                     newWidth = Math.max(minWidth, startWidth - dx);
-                    if (newWidth !== startWidth - dx) {
-                        newLeft = startLeft + (startWidth - newWidth);
-                    } else {
-                        newLeft = startLeft + dx;
-                    }
+                    newLeft = startLeft + (startWidth - newWidth);
                 }
                 if (handleDirection.includes('s')) {
                     newHeight = Math.max(minHeight, startHeight + dy);
                 }
                 if (handleDirection.includes('n')) {
                     newHeight = Math.max(minHeight, startHeight - dy);
-                    if (newHeight !== startHeight - dy) {
-                        newTop = startTop + (startHeight - newHeight);
-                    } else {
-                        newTop = startTop + dy;
-                    }
+                    newTop = startTop + (startHeight - newHeight);
                 }
-
-                // 更新元素尺寸和位置
+            
+                // 👉 边界限制逻辑
+                if (checkBoundary) {
+                    const maxLeft = boundaryRect.width - minWidth;
+                    const maxTop = boundaryRect.height - minHeight;
+            
+                    // 限制 left 和 top 不小于 0，不大于边界
+                    newLeft = Math.max(0, Math.min(newLeft, maxLeft));
+                    newTop = Math.max(0, Math.min(newTop, maxTop));
+            
+                    // 限制宽度和高度不超出边界
+                    if (newLeft + newWidth > boundaryRect.width) {
+                        newWidth = boundaryRect.width - newLeft;
+                    }
+                    if (newTop + newHeight > boundaryRect.height) {
+                        newHeight = boundaryRect.height - newTop;
+                    }
+            
+                    // 最小值保障
+                    newWidth = Math.max(minWidth, newWidth);
+                    newHeight = Math.max(minHeight, newHeight);
+                }
+            
+                // 更新样式
                 element.style.width = `${newWidth}px`;
                 element.style.height = `${newHeight}px`;
                 element.style.left = `${newLeft}px`;
                 element.style.top = `${newTop}px`;
-
-                // 更新offsets和size对象
+            
+                // 更新偏移量和尺寸
                 if (offsets) {
                     offsets.x = newLeft;
                     offsets.y = newTop;
@@ -1901,8 +2169,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     size.width = newWidth;
                     size.height = newHeight;
                 }
-
-                // 更新关联的控制元素
+            
+                // 更新控制元素
                 if (changeOffsetElement) {
                     if (changeOffsetElement.xOffsetSlider && changeOffsetElement.xOffsetInput) {
                         updateSliderAndInput(changeOffsetElement.xOffsetSlider, changeOffsetElement.xOffsetInput, newLeft);
@@ -1918,6 +2186,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     }
                 }
             });
+            
         }
     
         // 处理鼠标松开事件
@@ -2123,6 +2392,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 systemColor = '#333';
                 userBg = 'rgba(74, 144, 226, 0.9)';
                 userColor = '#fff';
+                // Save original RGB values
+                originalModalRGB = '255, 255, 255';
+                originalHeaderRGB = '74, 144, 226';
+                originalContainerRGB = '51, 51, 51';
+                originalSystemMessageRGB = '240, 240, 240';
+                originalUserMessageRGB = '74, 144, 226';
                 break;
             case 'dark':
                 els.chatModal.style.backgroundColor = `rgba(33, 37, 41, ${opacity})`;
@@ -2133,6 +2408,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 systemColor = '#fff';
                 userBg = 'rgba(74, 144, 226, 0.9)';
                 userColor = '#fff';
+                // Save original RGB values
+                originalModalRGB = '33, 37, 41';
+                originalHeaderRGB = '13, 17, 21';
+                originalContainerRGB = '255, 255, 255';
+                originalSystemMessageRGB = '52, 58, 64';
+                originalUserMessageRGB = '74, 144, 226';
                 break;
             case 'blue':
                 els.chatModal.style.backgroundColor = `rgba(224, 247, 250, ${opacity})`;
@@ -2143,6 +2424,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 systemColor = '#333';
                 userBg = 'rgba(74, 144, 226, 0.9)';
                 userColor = '#fff';
+                // Save original RGB values
+                originalModalRGB = '224, 247, 250';
+                originalHeaderRGB = '74, 144, 226';
+                originalContainerRGB = '51, 51, 51';
+                originalSystemMessageRGB = '240, 248, 255';
+                originalUserMessageRGB = '74, 144, 226';
                 // 创建新的 SVG URL，使用当前主题颜色
                 aiAvatarSvg = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='rgba(74, 144, 226, 0.9)'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E`;
 
@@ -2161,6 +2448,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 systemColor = '#333';
                 userBg = 'rgba(76, 175, 80, 0.9)';
                 userColor = '#fff';
+                // Save original RGB values
+                originalModalRGB = '232, 245, 233';
+                originalHeaderRGB = '76, 175, 80';
+                originalContainerRGB = '51, 51, 51';
+                originalSystemMessageRGB = '240, 248, 240';
+                originalUserMessageRGB = '76, 175, 80';
                 // 创建新的 SVG URL，使用当前主题颜色
                 aiAvatarSvg = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='rgba(76, 175, 80, 0.9)'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E`;
 
@@ -2184,6 +2477,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 systemColor = '#333';
                 userBg = 'rgba(74, 144, 226, 0.9)';
                 userColor = '#fff';
+                // Save original RGB values
+                originalModalRGB = '255, 255, 255';
+                originalHeaderRGB = '74, 144, 226';
+                originalContainerRGB = '51, 51, 51';
+                originalSystemMessageRGB = '240, 240, 240';
+                originalUserMessageRGB = '74, 144, 226';
                 // 让 chatModal 显示
                 // 创建新的 SVG URL，使用当前主题颜色
                 aiAvatarSvg = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='rgba(74, 144, 226, 0.9)'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E`;
@@ -2213,6 +2512,462 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
+    // 切换标签
+    function switchTab(modalType, targetTab, clickedButton) {
+        // 获取相关的所有元素
+        const tabButtons = document.querySelector(`.tabs[data-modal="${modalType}"]`)
+            .querySelectorAll('.tab-button');
+        const tabContents = document.querySelector(`.modal-scroll-container[data-modal="${modalType}"]`)
+            .querySelectorAll('.tab-content');
+        
+        // 移除所有活动状态
+        tabButtons.forEach(btn => btn.classList.remove('active'));
+        tabContents.forEach(content => content.classList.remove('active'));
+        
+        // 激活目标标签
+        clickedButton.classList.add('active');
+        document.getElementById(targetTab).classList.add('active');
+        
+        // 如果需要，可以添加额外的回调或动画
+        if (typeof onTabSwitch === 'function') {
+            onTabSwitch(modalType, targetTab);
+        }
+    }
+    
+    // 可选：添加标签切换的回调函数
+    function onTabSwitch(modalType, targetTab) {
+        // 处理特定标签切换后的逻辑
+        if (modalType === 'settings') {
+            if (targetTab === 'tab-chat') {
+                // 处理切换到聊天标签的逻辑
+            }
+        } else if (modalType === 'test') {
+            if (targetTab === 'tab-media-frame') {
+                // 处理切换到媒体框标签的逻辑
+            }
+        }
+    }
+
+
+    // 供媒体框使用的方法
+    function toggleMediaFrame() {
+        const frame = els.mediaFrame;
+        
+        if (isAnimating) return;
+        
+        if (frame.classList.contains('active')) {
+            closeMediaFrame();
+        } else {
+            isAnimating = true;
+            frame.classList.remove('active');
+            frame.offsetHeight; // 强制重排
+            
+            frame.classList.remove('anim-scale', 'anim-rotate', 'anim-slide', 'anim-flip', 
+                                'anim-bounce', 'anim-fade');
+            frame.classList.add('anim-' + currentAnimation);
+            
+            frame.classList.remove('position-left', 'position-right');
+            frame.classList.add(positionToggle ? 'position-right' : 'position-left');
+            
+            requestAnimationFrame(() => {
+                frame.classList.add('active');
+                startParticleCascade();
+            });
+            
+            positionToggle = !positionToggle;
+            
+            frame.addEventListener('transitionend', function handler() {
+                isAnimating = false;
+                frame.removeEventListener('transitionend', handler);
+            });
+        }
+    }
+
+    function closeMediaFrame() {
+        const frame = els.mediaFrame;
+        
+        if (isAnimating) return;
+        
+        isAnimating = true;
+        frame.classList.remove('active');
+        stopParticleCascade();
+        
+        if (currentAudio) {
+            currentAudio.pause();
+            isMediaPlaying = false;
+        }
+        
+        frame.addEventListener('transitionend', function handler() {
+            isAnimating = false;
+            frame.removeEventListener('transitionend', handler);
+        });
+    }
+
+    function applyAnimation(animationType) {
+        const frame = els.mediaFrame;
+        
+        frame.classList.remove('anim-scale', 'anim-rotate', 'anim-slide', 'anim-flip', 
+                            'anim-bounce', 'anim-fade');
+        frame.classList.add('anim-' + animationType);
+        currentAnimation = animationType;
+    }
+
+    function startParticleCascade() {
+        const cascade = els.particleCascade;
+        
+        function createParticle() {
+            const particle = document.createElement('div');
+            particle.className = 'particle';
+            particle.style.left = Math.random() * 100 + '%';
+            particle.style.animationDuration = (Math.random() * 3 + 2) + 's';
+            particle.style.animationDelay = Math.random() * 2 + 's';
+            
+            cascade.appendChild(particle);
+            
+            setTimeout(() => {
+                if (particle.parentNode) {
+                    particle.remove();
+                }
+            }, 5000);
+        }
+        
+        particleInterval = setInterval(createParticle, 200);
+    }
+
+    function stopParticleCascade() {
+        if (particleInterval) {
+            clearInterval(particleInterval);
+            particleInterval = null;
+        }
+        
+        const particles = document.querySelectorAll('.particle');
+        particles.forEach(particle => particle.remove());
+    }
+
+    function handleFileSelect(event) {
+        console.log('通过点击上传触发了 handleFileSelect。事件对象:', event); 
+        const file = event.target.files[0];
+        console.log('选择的文件:', file); 
+        if (file) {
+            displayMedia(file);
+        } else {
+            console.log('没有选择文件，或者 event.target.files 为空。');
+        }
+    }
+
+    function displayMedia(file) {
+        const mediaContent = els.mediaContent;
+        const fileType = file.type.split('/')[0];
+
+        if (fileType === 'image') {
+            displayImage(file, mediaContent);
+        } else if (fileType === 'video') {
+            displayVideo(file, mediaContent);
+        } else if (fileType === 'audio') {
+            displayAudio(file, mediaContent);
+        }
+    }
+
+    function displayImage(file, container) {
+        const img = document.createElement('img');
+        img.className = 'media-item fill';
+        img.src = URL.createObjectURL(file);
+        img.onload = () => {
+            URL.revokeObjectURL(img.src);
+            const ratio = img.naturalWidth / img.naturalHeight;
+            if (Math.abs(ratio - 16/9) > 0.1) {
+                img.classList.remove('fill');
+            }
+        };
+        
+        container.innerHTML = '';
+        container.appendChild(img);
+    }
+
+    function displayVideo(file, container) {
+        const video = document.createElement('video');
+        video.className = 'media-item fill';
+        video.src = URL.createObjectURL(file);
+        video.controls = true;
+        video.autoplay = false;
+        
+        video.onloadedmetadata = () => {
+            const ratio = video.videoWidth / video.videoHeight;
+            if (Math.abs(ratio - 16/9) > 0.1) {
+                video.classList.remove('fill');
+            }
+        };
+        
+        container.innerHTML = '';
+        container.appendChild(video);
+    }
+
+    function displayAudio(file, container) {
+        const audioPlayer = createAudioPlayer(file);
+        container.innerHTML = '';
+        container.appendChild(audioPlayer);
+    }
+
+    function createAudioPlayer(file) {
+        const playerDiv = document.createElement('div');
+        playerDiv.className = 'audio-player';
+        
+        // 创建音频元素
+        const audio = document.createElement('audio');
+        audio.src = URL.createObjectURL(file);
+        audio.preload = 'metadata'; // 预加载元数据
+        currentAudio = audio;
+
+        // 创建可视化器
+        const visualizer = document.createElement('div');
+        visualizer.className = 'audio-visualizer';
+        
+        // 创建音频条
+        for (let i = 0; i < 120; i++) {
+            const bar = document.createElement('div');
+            bar.className = 'bar';
+            bar.style.height = `${Math.random() * 30 + 10}px`;
+            visualizer.appendChild(bar);
+        }
+
+        // 创建控制器
+        const controls = document.createElement('div');
+        controls.className = 'audio-controls';
+        
+        const audioInfo = document.createElement('div');
+        audioInfo.className = 'audio-info';
+        // file.name 应该去除后缀
+        const fileName = file.name.split('.').slice(0, -1).join('.');
+        audioInfo.innerHTML = `
+            <div class="audio-title">${fileName}</div>
+            <div class="audio-duration">00:00 / 00:00</div>
+        `;
+
+        const progressContainer = document.createElement('div');
+        progressContainer.className = 'progress-container';
+        
+        const progressBar = document.createElement('div');
+        progressBar.className = 'progress-bar';
+        
+        const progressHandle = document.createElement('div');
+        progressHandle.className = 'progress-handle';
+        
+        progressContainer.appendChild(progressBar);
+        progressContainer.appendChild(progressHandle);
+
+        const controlButtons = document.createElement('div');
+        controlButtons.className = 'control-buttons';
+        
+        const playButton = document.createElement('button');
+        playButton.className = 'play-button';
+        playButton.innerHTML = '<div class="play-icon"></div>';
+        
+        const timeDisplay = document.createElement('div');
+        timeDisplay.className = 'time-display';
+        timeDisplay.innerHTML = '<span>0:00</span><span>0:00</span>';
+
+        controlButtons.appendChild(playButton);
+        controls.appendChild(audioInfo);
+        controls.appendChild(progressContainer);
+        controls.appendChild(timeDisplay);
+        controls.appendChild(controlButtons);
+
+        playerDiv.appendChild(visualizer);
+        playerDiv.appendChild(controls);
+        playerDiv.appendChild(audio);
+
+        // 存储需要的DOM元素引用
+        const audioPlayer = {
+            audio,
+            playButton,
+            progressContainer,
+            progressBar,
+            progressHandle,
+            timeDisplay,
+            audioInfo,
+            visualizer,
+            bars: visualizer.querySelectorAll('.bar')
+        };
+
+        // 添加事件监听器
+        setupAudioPlayerEvents(audioPlayer);
+
+        // 加载音频
+        audio.load();
+
+        return playerDiv;
+    }
+
+    function setupAudioPlayerEvents(player) {
+        let isDragging = false;
+
+        player.playButton.addEventListener('click', () => togglePlay(player));
+        
+        // 进度条拖动事件
+        player.progressHandle.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            document.addEventListener('mousemove', handleDrag);
+            document.addEventListener('mouseup', stopDrag);
+            e.preventDefault();
+        });
+
+        // 触摸设备支持
+        player.progressHandle.addEventListener('touchstart', (e) => {
+            isDragging = true;
+            document.addEventListener('touchmove', handleTouchDrag);
+            document.addEventListener('touchend', stopDrag);
+            e.preventDefault();
+        });
+
+        function handleDrag(e) {
+            if (!isDragging) return;
+            
+            const rect = player.progressContainer.getBoundingClientRect();
+            let percent = (e.clientX - rect.left) / rect.width;
+            percent = Math.max(0, Math.min(1, percent));
+            
+            // 更新进度条显示
+            updateProgress(player, percent);
+            
+            // 更新音频播放位置
+            player.audio.currentTime = percent * player.audio.duration;
+        }
+
+        function handleTouchDrag(e) {
+            if (!isDragging) return;
+            
+            const touch = e.touches[0];
+            const rect = player.progressContainer.getBoundingClientRect();
+            let percent = (touch.clientX - rect.left) / rect.width;
+            percent = Math.max(0, Math.min(1, percent));
+            
+            // 更新进度条显示
+            updateProgress(player, percent);
+            
+            // 更新音频播放位置
+            player.audio.currentTime = percent * player.audio.duration;
+        }
+
+        function stopDrag() {
+            if (!isDragging) return;
+            isDragging = false;
+            document.removeEventListener('mousemove', handleDrag);
+            document.removeEventListener('touchmove', handleTouchDrag);
+            document.removeEventListener('mouseup', stopDrag);
+            document.removeEventListener('touchend', stopDrag);
+        }
+
+        // 进度条点击事件
+        player.progressContainer.addEventListener('click', (e) => {
+            if (isDragging) return;
+            handleProgressClick(e, player);
+        });
+
+        // 音频元数据加载完成事件
+        player.audio.addEventListener('loadedmetadata', () => {
+            updateDuration(player);
+            // 初始化进度条
+            updateProgress(player, 0);
+        });
+
+        // 音频播放时间更新事件
+        player.audio.addEventListener('timeupdate', () => {
+            if (!isDragging && player.audio.duration) {
+                const percent = player.audio.currentTime / player.audio.duration;
+                updateProgress(player, percent);
+            }
+        });
+        
+        // 音频播放结束事件
+        player.audio.addEventListener('ended', () => {
+            isMediaPlaying = false;
+            player.playButton.innerHTML = '<div class="play-icon"></div>';
+            stopVisualization(player);
+            // 重置进度条
+            updateProgress(player, 0);
+        });
+
+        // 音频加载错误事件
+        player.audio.addEventListener('error', (e) => {
+            console.error('音频加载失败:', e.target.error);
+            isMediaPlaying = false;
+            player.playButton.innerHTML = '<div class="play-icon"></div>';
+        });
+    }
+
+    function handleProgressClick(e, player) {
+        const rect = player.progressContainer.getBoundingClientRect();
+        let percent = (e.clientX - rect.left) / rect.width;
+        percent = Math.max(0, Math.min(1, percent));
+        
+        // 更新进度条显示
+        updateProgress(player, percent);
+        
+        // 更新音频播放位置
+        player.audio.currentTime = percent * player.audio.duration;
+    }
+    
+    function togglePlay(player) {
+        if (isMediaPlaying) {
+            player.audio.pause();
+            isMediaPlaying = false;
+            player.playButton.innerHTML = '<div class="play-icon"></div>';
+            stopVisualization(player);
+        } else {
+            player.audio.play()
+                .then(() => {
+                    isMediaPlaying = true;
+                    player.playButton.innerHTML = '<div class="pause-icon"></div>';
+                    startVisualization(player);
+                })
+                .catch(error => {
+                    console.error('音频播放失败:', error);
+                    isMediaPlaying = false;
+                    player.playButton.innerHTML = '<div class="play-icon"></div>';
+                });
+        }
+    }
+
+    function updateDuration(player) {
+        const duration = formatTime(player.audio.duration);
+        player.timeDisplay.children[1].textContent = duration;
+        player.audioInfo.children[1].textContent = `00:00 / ${duration}`;
+    }
+
+    function startVisualization(player) {
+        function animate() {
+            player.bars.forEach(bar => {
+                const height = Math.random() * 60 + 10;
+                bar.style.height = `${height}px`;
+            });
+            
+            if (isMediaPlaying) {
+                animationFrame = requestAnimationFrame(() => animate());
+            }
+        }
+        
+        animate();
+    }
+
+    function stopVisualization(player) {
+        if (animationFrame) {
+            cancelAnimationFrame(animationFrame);
+        }
+    }
+
+    function formatTime(seconds) {
+        if (isNaN(seconds)) return '0:00';
+        
+        const mins = Math.floor(seconds / 60);
+        const secs = Math.floor(seconds % 60);
+        return `${mins}:${secs.toString().padStart(2, '0')}`;
+    }
+
+    // 移除媒体框内的媒体，参数为清理事件绑定的方法
+    function removeMediaFile(clearEvent) {
+        els.mediaContent.innerHTML = '';
+        clearEvent();
+    }
     //#endregion
 
     // 数字人基础板块初始化方法
@@ -2236,7 +2991,6 @@ document.addEventListener('DOMContentLoaded', function() {
         chatModalResetStyle = els.chatModal.style.cssText;
     }
 
-
     // 数字人基础板块控件事件绑定方法
     function addSystemEventListener() {
         
@@ -2250,20 +3004,14 @@ document.addEventListener('DOMContentLoaded', function() {
         });
         
         // 数字人控制面板标签页切换
-        els.tabButtons.forEach(button => { 
-            button.addEventListener('click', function() {
-                const tabId = button.getAttribute('data-tab');
-                
-                // 移除所有标签页相关的类
-                els.tabButtons.forEach(btn => btn.classList.remove('active'));
-                els.tabContents.forEach(content => content.classList.remove('active'));
-
-                // 添加active类到当前标签和内容
-                button.classList.add('active');
-                document.getElementById(tabId).classList.add('active');
-                
-                // 重置按钮透明度，待解
-                // resetOpacity();
+        document.querySelectorAll('.tabs').forEach(tabGroup => {
+            const modalType = tabGroup.dataset.modal;
+            
+            tabGroup.querySelectorAll('.tab-button').forEach(button => {
+                button.addEventListener('click', () => {
+                    const targetTab = button.dataset.tab;
+                    switchTab(modalType, targetTab, button);
+                });
             });
         });
 
@@ -2360,7 +3108,7 @@ document.addEventListener('DOMContentLoaded', function() {
         els.settingsButton.addEventListener('click', function() {
             els.settingsModal.style.display = 'block';    
             // 模态框显示后立即检查并调整位置，确保在视口内
-            setTimeout(() => windowResizeHandler(els.settingsModal), 0);
+            setTimeout(() => windowResizeHandler(els.settingsModal, 0), 0);
         });
 
         // 设置模态框的关闭逻辑
@@ -2382,7 +3130,10 @@ document.addEventListener('DOMContentLoaded', function() {
         
         addDraggingEventHandle(els.chatModal, els.chatModalHeader, chatModalOffset, true, 'draggable', 'dragging');
         
-        addResizeEventHandle(els.chatModal, chatModalOffset, chatModalSize, true, null, 20, [els.chatModalHeader]);
+        // 测试模态框
+        addDraggingEventHandle(els.testModal, els.testModalHeader, testModalOffset, true, 'draggable', 'dragging');
+        // 测试模态框
+        addResizeEventHandle(els.chatModal, chatModalOffset, chatModalSize, true, true, null, 20, [els.chatModalHeader]);
 
         // 添加滚轮事件监听，并拿到清除方法
         const clearWheelEvent = document.addEventListener('wheel', (e) => eventDHWheelHandle(e, els.canvas, 0.1, isSpacePressed));
@@ -2463,7 +3214,8 @@ document.addEventListener('DOMContentLoaded', function() {
             dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, null, dhOffset, dhSize, dhOffsetAndSizeElements, 0, 0, 0.1, null, targetSize.width, targetSize.height, targetOffset.x, targetOffset.y);
         });
         els.positionCenterBottom.addEventListener('click', function() {
-            const precisionPosition = positionModeElement(els.canvas, dhOffset, dhOffsetElements, 'center-bottom', 0, 0, 0.1);
+            // const precisionPosition = positionModeElement(els.canvas, dhOffset, dhOffsetElements, 'center-bottom', 0, 0, 0.1);
+            const precisionPosition = resetDigitalHuman();
             dhPreviousSizeAndPosition = {
                 previousWidth: precisionPosition.width,
                 previousHeight: precisionPosition.height,
@@ -2472,7 +3224,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
         els.positionRightBottom.addEventListener('click', function() {
-            positionModeElement(els.canvas, dhOffset, dhOffsetElements, 'right-bottom', 0, 0, 0.1);
+            const precisionPosition = positionModeElement(els.canvas, dhOffset, dhOffsetElements, 'right-bottom', 0, 0, 0.1);
             dhPreviousSizeAndPosition = {
                 previousWidth: precisionPosition.width,
                 previousHeight: precisionPosition.height,
@@ -2661,12 +3413,27 @@ document.addEventListener('DOMContentLoaded', function() {
               els.imagePreview.src = imageSrc;
               els.imagePreviewModal.style.display = 'flex';
             });
-          });
+        });
           
           // 点击遮罩层关闭预览
         els.imagePreviewModal.addEventListener('click', () => {
             els.imagePreviewModal.style.display = 'none';
         });
+
+        els.testButton.addEventListener('click', function() {
+            // 和settings-button一样，打开一个modal
+            els.testModal.classList.add('show');
+        });
+
+        els.closeTestModalButton.addEventListener('click', function() {
+            els.testModal.classList.remove('show');
+        });
+        
+        els.closeTestModalButton.addEventListener('touchend', function(e) {
+            e.preventDefault();
+            els.testModal.classList.remove('show');
+        });
+        
         // 纯 ui 逻辑部分结束
           
 
@@ -2678,6 +3445,8 @@ document.addEventListener('DOMContentLoaded', function() {
         els.connectWSButton.addEventListener('click', async () => {
             try {
                 await connectOCServer();
+                els.connectWSButton.style.display = 'none';
+                els.disconWsButton.style.display = 'block';
                 showToast('OC服务器连接成功');
             } catch (error) {
                 console.error('连接OC服务器失败:', error);
@@ -2690,6 +3459,8 @@ document.addEventListener('DOMContentLoaded', function() {
             if (ocConnection) {
                 ocConnection.disconnect('用户手动断开连接');
                 ocConnection = null;
+                els.connectWSButton.style.display = 'block';
+                els.disconWsButton.style.display = 'none';
                 showToast('已断开OC服务器连接');
             } else {
                 showToast('未连接到OC服务器');
@@ -2703,15 +3474,59 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // 同时为表单和发送按钮添加事件处理
         // 保留表单提交事件处理，以便回车键可以提交
-        els.echoForm.addEventListener('submit', function(e) {
+        els.echoForm.addEventListener('submit', async function(e) {
             e.preventDefault(); // 阻止默认提交行为
-            handleMessageSend();
+            const res = await handleMessageSend(messageText);
+            if (res.code === 0) {
+                // 清空输入框
+                clearInSettingMessageInput();
+                // 添加消息到聊天窗口
+                addUserMessage(messageText);
+                messageText = null;
+            }
         });
 
         // 为发送按钮添加点击事件
-        els.sendMessageButton.addEventListener('click', function(e) {
+        els.sendMessageButtonInSettingsModal.addEventListener('click', async function(e) {
             e.preventDefault();
-            handleMessageSend();
+            const res = await handleMessageSend(messageText);
+            if (res.code === 0) {
+                // 清空输入框
+                clearInSettingMessageInput();
+                // 添加消息到聊天窗口
+                addUserMessage(messageText);
+                messageText = null;
+            }
+        });
+
+        els.chatInput.addEventListener('input', function(e) {
+            chatInputValue = this.value;
+        });
+
+        els.chatInput.addEventListener('keydown', async function(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const res = await handleMessageSend(chatInputValue);
+                if (res.code === 0) {
+                    // 清空输入框
+                    clearInChatMessageInput();
+                    // 添加消息到聊天窗口
+                    addUserMessage(chatInputValue);
+                    chatInputValue = null;
+                }
+            }
+        });
+
+        els.sendMessageButtonInChatModal.addEventListener('click', async function(e) {
+            e.preventDefault();
+            const res = await handleMessageSend(chatInputValue);
+            if (res.code === 0) {
+                // 清空输入框
+                clearInChatMessageInput();
+                // 添加消息到聊天窗口
+                addUserMessage(chatInputValue);
+                chatInputValue = null;
+            }
         });
 
         // 无人直播路径提交按钮
@@ -2917,7 +3732,210 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
 
+        // 媒体框
+
+        // 确保 preventDefaults 只定义一次
+        // 这个函数用于阻止拖拽事件的默认行为
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+
+        // --- 文件点击上传相关 ---
+        // 检查 els.fileInput 是否存在，并且之前没有绑定过 'change' 事件监听器
+        if (els.fileInput && !els.fileInput._changeEventListenerAttached) {
+            els.fileInput.addEventListener('change', handleFileSelect);
+            els.fileInput._changeEventListenerAttached = true; // 标记已绑定 'change' 事件
+            console.log("文件输入框 'change' 事件监听器已附加到 els.fileInput。");
+        }
+
+        // --- 媒体框基本控制 ---
+        if (els.toggleMediaFrame && !els.toggleMediaFrame._clickEventListenerAttached) {
+            els.toggleMediaFrame.addEventListener('click', toggleMediaFrame);
+            els.toggleMediaFrame._clickEventListenerAttached = true;
+        }
+
+        if (els.mediaFrameCloseButton && !els.mediaFrameCloseButton._clickEventListenerAttached) {
+            els.mediaFrameCloseButton.addEventListener('click', closeMediaFrame);
+            els.mediaFrameCloseButton._clickEventListenerAttached = true;
+        }
         
+        // 添加媒体移除按钮的点击事件
+        if (els.mediaRemoveButton && !els.mediaRemoveButton._clickEventListenerAttached) {
+            els.mediaRemoveButton.addEventListener('click', () => {
+                // 创建一个清理事件的函数，用于处理音频播放器等需要特殊清理的情况
+                const clearEvent = () => {
+                    // 如果当前有音频在播放，停止它
+                    if (currentAudio) {
+                        currentAudio.pause();
+                        currentAudio = null;
+                        isMediaPlaying = false;
+                        
+                        // 如果有可视化动画在运行，停止它
+                        if (animationFrame) {
+                            cancelAnimationFrame(animationFrame);
+                            animationFrame = null;
+                        }
+                    }
+                };
+                
+                // 调用removeMediaFile函数，传入清理事件函数
+                removeMediaFile(clearEvent);
+                
+                // 显示上传区域
+                const uploadZone = document.createElement('div');
+                uploadZone.className = 'upload-zone';
+                uploadZone.innerHTML = `
+                    <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                        <polyline points="17,8 12,3 7,8"/>
+                        <line x1="12" y1="3" x2="12" y2="15"/>
+                    </svg>
+                    <div class="upload-text">拖拽文件到此处或点击上传</div>
+                    <div class="upload-hint">支持图片、视频和音频文件</div>
+                `;
+                
+                // 重新添加上传区域的点击事件
+                uploadZone.addEventListener('click', () => {
+                    console.log('点击上传区域，触发文件选择');
+                    els.fileInput.click();
+                });
+                
+                // 添加拖拽事件
+                ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+                    uploadZone.addEventListener(eventName, preventDefaults, false);
+                });
+                
+                ['dragenter', 'dragover'].forEach(eventName => {
+                    uploadZone.addEventListener(eventName, () => {
+                        uploadZone.classList.add('dragover');
+                    }, false);
+                });
+                
+                ['dragleave', 'drop'].forEach(eventName => {
+                    uploadZone.addEventListener(eventName, () => {
+                        uploadZone.classList.remove('dragover');
+                    }, false);
+                });
+                
+                // 拖放处理
+                uploadZone.addEventListener('drop', (e) => {
+                    console.log('在上传区域触发了拖放事件。事件对象:', e); 
+                    const dt = e.dataTransfer;
+                    if (dt) {
+                        const files = dt.files;
+                        console.log('拖放的文件:', files); 
+                        if (files && files.length > 0) {
+                            displayMedia(files[0]);
+                        } else {
+                            console.log('没有文件被拖放，或者 dt.files 为空。');
+                        }
+                    } else {
+                        console.log('拖放事件中的 e.dataTransfer 为空。');
+                    }
+                });
+                
+                els.mediaContent.appendChild(uploadZone);
+            });
+            els.mediaRemoveButton._clickEventListenerAttached = true;
+        }
+        
+        // --- 动画按钮 ---
+        if (els.animationButtons && !els.animationButtons._listenersAttached) {
+            els.animationButtons.forEach(btn => {
+                btn.addEventListener('click', function() {
+                    const animation = this.dataset.animation;
+                    applyAnimation(animation);
+                    els.animationButtons.forEach(b => b.classList.remove('active'));
+                    this.classList.add('active');
+                });
+            });
+            if (els.animationButtons.length > 0) { // 确保至少有一个按钮才标记
+                 Object.defineProperty(els.animationButtons, '_listenersAttached', { value: true, writable: false, configurable: true });
+            }
+        }
+
+        // --- 拖拽区域相关 (包括点击触发文件选择和拖放) ---
+        // 检查 els.uploadZone 是否存在，并且之前没有绑定过事件监听器
+        if (els.uploadZone && !els.uploadZone._eventListenersAttached) {
+            // 拖拽事件
+            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+                els.uploadZone.addEventListener(eventName, preventDefaults, false);
+            });
+
+            ['dragenter', 'dragover'].forEach(eventName => {
+                els.uploadZone.addEventListener(eventName, () => {
+                    if (els.uploadZone) els.uploadZone.classList.add('dragover');
+                }, false);
+            });
+
+            ['dragleave', 'drop'].forEach(eventName => {
+                els.uploadZone.addEventListener(eventName, () => {
+                    if (els.uploadZone) els.uploadZone.classList.remove('dragover');
+                }, false);
+            });
+
+            // 拖放处理
+            els.uploadZone.addEventListener('drop', (e) => {
+                console.log('在上传区域触发了拖放事件。事件对象:', e); 
+                const dt = e.dataTransfer;
+                if (dt) {
+                    const files = dt.files;
+                    console.log('拖放的文件:', files); 
+                    if (files && files.length > 0) {
+                        displayMedia(files[0]);
+                    } else {
+                        console.log('没有文件被拖放，或者 dt.files 为空。');
+                    }
+                } else {
+                     console.log('拖放事件中的 e.dataTransfer 为空。');
+                }
+            });
+
+            // 点击上传区域触发文件输入框
+            els.uploadZone.addEventListener('click', () => {
+                console.log('点击上传区域，创建文件选择器');
+                
+                // 创建临时文件输入元素
+                // const fileInput = document.createElement('input');
+                // fileInput.type = 'file';
+                // fileInput.accept = 'image/*,video/*,audio/*';
+                
+                // 添加 change 事件监听器
+                // fileInput.addEventListener('change', (event) => {
+                //     console.log('文件选择事件触发');
+                //     const file = event.target.files[0];
+                //     if (file) {
+                //         console.log('选择的文件:', file);
+                //         displayMedia(file);
+                //     }
+                //     // 清理临时创建的元素
+                //     fileInput.remove();
+                // }, { once: true }); // 使用 once: true 确保监听器只触发一次
+                
+                // 触发文件选择
+                console.log(els.fileInput)
+                els.fileInput.click();
+            });
+
+            els.uploadZone._eventListenersAttached = true; // 标记已绑定事件
+            console.log("上传区域的事件监听器已附加到 els.uploadZone。");
+        }
+
+        // --- ESC 键关闭媒体框 ---
+        // 这个监听器可以重复添加，但为了统一性，也加上判断
+        if (!document._escKeyListenerForMediaFrameAttached) {
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') {
+                    // 确保只在媒体框相关的元素存在时才调用 closeMediaFrame
+                    if (els.mediaFrame && els.mediaFrame.classList.contains('active')) {
+                         closeMediaFrame();
+                    }
+                }
+            });
+            document._escKeyListenerForMediaFrameAttached = true;
+        }
+
     }
 
     function initializeUI() {
@@ -3907,6 +4925,34 @@ document.addEventListener('DOMContentLoaded', function() {
         return { x: centerX, y: centerY };
     }
 
+    // 回正数字人
+    function resetDigitalHuman() {
+        // 获取容器尺寸
+        const containerRect = els.mediaElement.getBoundingClientRect();
+        const containerHeight = containerRect.height;
+        
+        // 计算宽度（保持原始比例）
+        const currentWidth = parseInt(els.canvas.style.width) || initialWidth;
+        const currentHeight = parseInt(els.canvas.style.height) || initialHeight;
+        const ratio = currentWidth / currentHeight;
+        const targetWidth = Math.round(containerHeight * ratio);
+        
+        // 利用positionAndResizeElement函数，将数字人元素回正，高度是屏幕高度
+        return positionAndResizeElement(
+            els.canvas,           // 目标元素
+            'center',            // 居中定位
+            dhOffset,            // 偏移对象
+            dhSize,              // 尺寸对象
+            dhOffsetAndSizeElements, // UI控件元素
+            0,                   // 水平边距
+            0,                   // 垂直边距
+            0.1,                // 动画速度
+            null,               // 回调函数
+            targetWidth,        // 目标宽度
+            containerHeight     // 目标高度（屏幕高度）
+        );
+    }
+
     /**
      * 当窗口大小改变时，确保设置面板保持在视口内
      * @param {HTMLElement} element - 需要调整位置的元素
@@ -3981,10 +5027,56 @@ document.addEventListener('DOMContentLoaded', function() {
         setupCanvasSize(defaultWidth, defaultHeight);
         centerCanvasInContainer();
     }
-
     //#endregion 方法定义结束
 
     //#region 音乐板块方法定义
+    function addAndPlayBackgroundMusic(data) {
+        if (!data || !data.url) {
+            console.error('无效的背景音乐消息数据');
+            return;
+        }
+    
+        console.log('收到背景音乐消息:', data);
+        
+        // 从URL中提取文件名作为音乐名称
+        const url = data.url || data.message;
+        let musicName = url.split('/').pop(); // 获取URL最后部分作为文件名
+        
+        // 如果文件名中包含查询参数，去除查询参数
+        musicName = "生成/检索的音乐："+musicName.split('?')[0];
+        
+        // 如果传入了显示名称则优先使用
+        if (data.name) {
+            musicName = data.name;
+        }
+        
+        // 构建音乐项对象
+        const musicItem = {
+            name: musicName,
+            url: url,
+            // 如果传入了其他属性，可以在这里添加
+            displayTime: data.displayTime || 0
+        };
+        // 添加到播放列表
+        addMusicItem(musicItem);
+        
+        // 查找选项数量，新添加的项目应该是最后一个
+        const index = els.musicPlaylist.options.length - 1;
+        
+        // 直接点击播放按钮（模拟用户操作）
+        try {
+            // 选中新添加的音乐
+            els.musicPlaylist.selectedIndex = index;
+            
+            // 查找并点击播放按钮
+            console.log('触发播放选中的音乐');
+            els.playSelectedBtn.click();
+
+        } catch (e) {
+            console.error('自动播放音乐失败:', e);
+        }
+    }
+    
     function addDefaultMusic(path, name = null) {
         // 如果没有提供名称，从路径中提取
         if (!name) {
@@ -4115,7 +5207,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // 处理文件选择
-    function handleFileSelect(event) {
+    function handleMusicFileSelect(event) {
         const files = event.target.files;
         if (files.length === 0) return;
         
@@ -4404,16 +5496,24 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // 更新进度条
-    function updateProgress() {
-        if (els.musicPlayer.duration) {
-            const percent = (els.musicPlayer.currentTime / els.musicPlayer.duration) * 100;
-            els.progressBar.style.width = percent + '%';
-            els.progressSlider.value = percent;
-            
-            // 更新时间显示
-            els.currentTimeDisplay.textContent = formatTime(els.musicPlayer.currentTime);
-            els.totalTimeDisplay.textContent = formatTime(els.musicPlayer.duration);
-        }
+    function updateProgress(player, percent) {
+        // 确保百分比在有效范围内
+        percent = Math.max(0, Math.min(1, percent));
+        
+        // 更新进度条和手柄位置
+        const percentStr = `${percent * 100}%`;
+        player.progressBar.style.width = percentStr;
+        player.progressHandle.style.left = percentStr;
+        
+        // 更新时间显示
+        const time = percent * player.audio.duration;
+        const current = formatTime(time);
+        const duration = formatTime(player.audio.duration);
+        
+        // 更新当前时间显示
+        player.timeDisplay.children[0].textContent = current;
+        // 更新总时间显示
+        player.audioInfo.children[1].textContent = `${current} / ${duration}`;
     }
 
     // 格式化时间（秒 -> MM:SS）
@@ -4523,7 +5623,7 @@ document.addEventListener('DOMContentLoaded', function() {
         els.nextTrackBtn.addEventListener('click', playNextTrack);
         
         // 文件选择事件
-        els.musicFileInput.addEventListener('change', handleFileSelect);
+        els.musicFileInput.addEventListener('change', handleMusicFileSelect);
         
         // 播放选中按钮
         els.playSelectedBtn.addEventListener('click', function() {
@@ -4601,6 +5701,73 @@ document.addEventListener('DOMContentLoaded', function() {
     //#endregion 事件绑定部分结束
 
     //#region 测试部分待移除代码
+    // 在这里定义一个测试消息添加的代码
+    
     // start();
     //#endregion
+
+    //#region 测试部分待移除代码
+    // 在这里定义一个测试消息添加的代码
+    function addExampleMessages() {
+        // 清空现有消息
+        els.chatContainer.innerHTML = '';
+        
+        // 添加初始系统消息
+        addSystemMessage(`你好！我是智能助手，很高兴为你服务。有什么可以帮助你的吗？`);
+
+        // 添加用户消息
+        addUserMessage(`请给我展示一些多媒体内容的例子`);
+
+        // 添加系统消息-多媒体示例1
+        addSystemMessage(`
+            <div class="rich-text">
+                <h3>当然可以！这里是一些多媒体示例：</h3>
+                <p><strong>图片示例：</strong></p>
+            </div>
+            <img src="./static/images/test/wttpssr.png" target="_blank" alt="示例图片">
+            <div class="rich-text">
+                <p><em>这是一个美丽的风景图片示例</em></p>
+            </div>
+        `);
+
+        // 添加系统消息-多媒体示例2
+        addSystemMessage(`
+            <div class="rich-text">
+                <p><strong>音频播放器：</strong></p>
+            </div>
+            <div class="chat-audio-player">
+                <audio controls>
+                    <source src="data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhC0OT1/LJeywHJHfH8N2QQAkTXr" type="audio/wav">
+                    您的浏览器不支持音频播放。
+                </audio>
+            </div>
+            <div class="rich-text">
+                <p>这是一个音频文件示例</p>
+            </div>
+        `);
+
+        // 添加用户消息-带富文本和视频
+        addUserMessage(`
+            <div class="rich-text">
+                <h3>很棒！</h3>
+                <p>这些功能看起来都很不错，特别是可以自定义样式的功能。</p>
+                <p><strong>谢谢你的演示！</strong></p>
+            </div>
+            <video controls>
+                <source src="./static/videos/dogdog.mp4" type="video/mp4">
+                您的浏览器不支持视频播放。
+            </video>
+        `);
+
+        // 添加最后的系统消息
+        addSystemMessage(`好好好好好`);
+    }
+
+    // 调用添加示例消息的方法
+    // addExampleMessages();
+    
+    // start();
+    //#endregion
+
+
 });
