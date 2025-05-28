@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>光标控制测试页面</title>
+    <style>
+        body {
+            font-family: 'Microsoft YaHei', Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            color: #333;
+        }
+        
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 15px;
+            padding: 30px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+        
+        h1 {
+            text-align: center;
+            color: #4a5568;
+            margin-bottom: 30px;
+            font-size: 2.5em;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.1);
+        }
+        
+        .control-panel {
+            background: #f7fafc;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 30px;
+            border: 2px solid #e2e8f0;
+        }
+        
+        .button-group {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        
+        .control-btn {
+            background: linear-gradient(45deg, #4299e1, #3182ce);
+            color: white;
+            border: none;
+            padding: 15px 20px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(66, 153, 225, 0.3);
+        }
+        
+        .control-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(66, 153, 225, 0.4);
+            background: linear-gradient(45deg, #3182ce, #2c5282);
+        }
+        
+        .control-btn:active {
+            transform: translateY(0);
+        }
+        
+        .position-btn {
+            background: linear-gradient(45deg, #48bb78, #38a169);
+            box-shadow: 0 4px 15px rgba(72, 187, 120, 0.3);
+        }
+        
+        .position-btn:hover {
+            background: linear-gradient(45deg, #38a169, #2f855a);
+            box-shadow: 0 6px 20px rgba(72, 187, 120, 0.4);
+        }
+        
+        .special-btn {
+            background: linear-gradient(45deg, #ed8936, #dd6b20);
+            box-shadow: 0 4px 15px rgba(237, 137, 54, 0.3);
+        }
+        
+        .special-btn:hover {
+            background: linear-gradient(45deg, #dd6b20, #c05621);
+            box-shadow: 0 6px 20px rgba(237, 137, 54, 0.4);
+        }
+        
+        .info-panel {
+            background: #edf2f7;
+            border-radius: 10px;
+            padding: 20px;
+            margin-top: 20px;
+            border-left: 5px solid #4299e1;
+        }
+        
+        .cursor-info {
+            font-size: 18px;
+            font-weight: bold;
+            color: #2d3748;
+            margin-bottom: 10px;
+        }
+        
+        .coordinates {
+            font-family: 'Courier New', monospace;
+            background: #2d3748;
+            color: #e2e8f0;
+            padding: 10px;
+            border-radius: 5px;
+            display: inline-block;
+            margin-top: 10px;
+        }
+        
+        .target-areas {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            margin-top: 20px;
+        }
+        
+        .target-area {
+            height: 100px;
+            border: 3px dashed #cbd5e0;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.7);
+            font-weight: bold;
+            color: #4a5568;
+            transition: all 0.3s ease;
+        }
+        
+        .target-area.active {
+            border-color: #4299e1;
+            background: rgba(66, 153, 225, 0.1);
+            color: #2c5282;
+            transform: scale(1.05);
+        }
+        
+        .instructions {
+            background: #fff5f5;
+            border: 1px solid #fed7d7;
+            border-radius: 8px;
+            padding: 15px;
+            margin-top: 20px;
+            color: #c53030;
+            font-size: 14px;
+        }
+        
+        .keyboard-panel {
+            background: #f0f8ff;
+            border-radius: 10px;
+            padding: 20px;
+            margin: 20px 0;
+            border: 2px solid #bee3f8;
+        }
+        
+        .key-combo-display {
+            background: #2d3748;
+            color: #e2e8f0;
+            padding: 15px;
+            border-radius: 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 16px;
+            margin: 10px 0;
+            min-height: 100px;
+            overflow-y: auto;
+            border: 2px solid #4a5568;
+        }
+        
+        .key-simulator {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 10px;
+            margin-top: 15px;
+        }
+        
+        .key-btn {
+            background: linear-gradient(45deg, #805ad5, #6b46c1);
+            color: white;
+            border: none;
+            padding: 12px 15px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+            transition: all 0.3s ease;
+            box-shadow: 0 3px 10px rgba(128, 90, 213, 0.3);
+        }
+        
+        .key-btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 5px 15px rgba(128, 90, 213, 0.4);
+            background: linear-gradient(45deg, #6b46c1, #553c9a);
+        }
+        
+        .triggered-effect {
+            background: linear-gradient(45deg, #f093fb, #f5576c);
+            animation: pulse 0.6s ease-in-out;
+        }
+        
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+        
+        .test-input {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #cbd5e0;
+            border-radius: 8px;
+            font-size: 16px;
+            margin: 10px 0;
+            transition: border-color 0.3s ease;
+        }
+        
+        .test-input:focus {
+            outline: none;
+            border-color: #4299e1;
+            box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.1);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🖱️ 光标控制测试页面</h1>
+        
+        <div class="control-panel">
+            <h3>基础控制按钮</h3>
+            <div class="button-group">
+                <button class="control-btn" onclick="moveCursorTo(100, 200)">移动到 (100, 200)</button>
+                <button class="control-btn" onclick="moveCursorTo(300, 150)">移动到 (300, 150)</button>
+                <button class="control-btn" onclick="moveCursorTo(500, 300)">移动到 (500, 300)</button>
+                <button class="control-btn" onclick="moveCursorToCenter()">移动到屏幕中心</button>
+            </div>
+            
+            <h3>预设位置按钮</h3>
+            <div class="button-group">
+                <button class="control-btn position-btn" onclick="moveCursorToCorner('top-left')">左上角</button>
+                <button class="control-btn position-btn" onclick="moveCursorToCorner('top-right')">右上角</button>
+                <button class="control-btn position-btn" onclick="moveCursorToCorner('bottom-left')">左下角</button>
+                <button class="control-btn position-btn" onclick="moveCursorToCorner('bottom-right')">右下角</button>
+            </div>
+            
+            <h3>特殊功能按钮</h3>
+            <div class="button-group">
+                <button class="control-btn special-btn" onclick="startRandomMovement()">随机移动 (5秒)</button>
+                <button class="control-btn special-btn" onclick="drawCircle()">画圆圈</button>
+                <button class="control-btn special-btn" onclick="zigzagMovement()">之字形移动</button>
+                <button class="control-btn special-btn" onclick="stopMovement()">停止移动</button>
+            </div>
+        </div>
+        
+        <div class="keyboard-panel">
+            <h3>⌨️ 键盘控制功能</h3>
+            <p><strong>快捷键测试：</strong>按下 <kbd>Ctrl + Enter</kbd> 触发特殊效果</p>
+            
+            <div>
+                <label for="testInput">测试输入框 (在这里按 Ctrl+Enter)：</label>
+                <input type="text" id="testInput" class="test-input" placeholder="在这里输入文字，然后按 Ctrl+Enter...">
+            </div>
+            
+            <div class="key-combo-display" id="keyLogger">
+                键盘事件日志：
+                <br>等待按键输入...
+            </div>
+            
+            <h4>按键模拟器</h4>
+            <div class="key-simulator">
+                <button class="key-btn" onclick="simulateKey('Enter')">模拟 Enter</button>
+                <button class="key-btn" onclick="simulateKey('Escape')">模拟 Escape</button>
+                <button class="key-btn" onclick="simulateKey('Tab')">模拟 Tab</button>
+                <button class="key-btn" onclick="simulateKey('Space')">模拟 Space</button>
+                <button class="key-btn" onclick="simulateKeyCombo('ctrl+c')">模拟 Ctrl+C</button>
+                <button class="key-btn" onclick="simulateKeyCombo('ctrl+v')">模拟 Ctrl+V</button>
+                <button class="key-btn" onclick="simulateKeyCombo('ctrl+enter')">模拟 Ctrl+Enter</button>
+                <button class="key-btn" onclick="simulateText('Hello World!')">输入文本</button>
+                <button class="key-btn" onclick="clearKeyLog()">清空日志</button>
+            </div>
+        </div>
+        
+        <div class="info-panel">
+            <div class="cursor-info">当前光标位置：</div>
+            <div class="coordinates" id="coordinates">X: 0, Y: 0</div>
+            
+            <div class="target-areas">
+                <div class="target-area" id="area1">区域 1</div>
+                <div class="target-area" id="area2">区域 2</div>
+                <div class="target-area" id="area3">区域 3</div>
+                <div class="target-area" id="area4">区域 4</div>
+            </div>
+        </div>
+        
+        <div class="instructions">
+            <strong>注意：</strong> 由于浏览器安全限制，JavaScript无法直接控制系统光标位置。这个演示展示了相关的API调用和视觉效果。在实际应用中，光标控制通常需要特殊权限或桌面应用程序。
+        </div>
+    </div>
+
+    <script>
+        let isMoving = false;
+        let movementInterval;
+        let keyLogCount = 0;
+        
+        // 键盘事件监听器
+        document.addEventListener('keydown', handleKeyDown);
+        document.addEventListener('keyup', handleKeyUp);
+        
+        function handleKeyDown(event) {
+            logKeyEvent(`按下: ${getKeyDescription(event)}`);
+            
+            // 检测 Ctrl+Enter 组合键
+            if (event.ctrlKey && event.key === 'Enter') {
+                event.preventDefault();
+                triggerCtrlEnterEffect();
+            }
+            
+            // 其他特殊组合键
+            if (event.ctrlKey && event.key === 'c') {
+                logKeyEvent('检测到复制操作 (Ctrl+C)');
+            }
+            if (event.ctrlKey && event.key === 'v') {
+                logKeyEvent('检测到粘贴操作 (Ctrl+V)');
+            }
+            if (event.altKey && event.key === 'Tab') {
+                event.preventDefault();
+                logKeyEvent('Alt+Tab 被拦截');
+            }
+        }
+        
+        function handleKeyUp(event) {
+            logKeyEvent(`释放: ${getKeyDescription(event)}`);
+        }
+        
+        function getKeyDescription(event) {
+            let description = '';
+            if (event.ctrlKey) description += 'Ctrl+';
+            if (event.altKey) description += 'Alt+';
+            if (event.shiftKey) description += 'Shift+';
+            description += event.key;
+            return description;
+        }
+        
+        function logKeyEvent(message) {
+            const logger = document.getElementById('keyLogger');
+            keyLogCount++;
+            const timestamp = new Date().toLocaleTimeString();
+            logger.innerHTML += `<br>[${timestamp}] ${message}`;
+            logger.scrollTop = logger.scrollHeight;
+            
+            // 限制日志条数
+            if (keyLogCount > 50) {
+                const lines = logger.innerHTML.split('<br>');
+                logger.innerHTML = lines.slice(-40).join('<br>');
+                keyLogCount = 40;
+            }
+        }
+        
+        function triggerCtrlEnterEffect() {
+            logKeyEvent('🎉 Ctrl+Enter 触发特殊效果！');
+            
+            // 页面背景闪烁效果
+            document.body.style.background = 'linear-gradient(135deg, #ff6b6b 0%, #feca57 100%)';
+            setTimeout(() => {
+                document.body.style.background = 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)';
+            }, 500);
+            
+            // 所有按钮闪烁
+            const buttons = document.querySelectorAll('button');
+            buttons.forEach(btn => {
+                btn.classList.add('triggered-effect');
+                setTimeout(() => btn.classList.remove('triggered-effect'), 600);
+            });
+            
+            // 随机移动光标
+            startRandomMovement();
+            setTimeout(stopMovement, 2000);
+            
+            // 播放提示音效果（视觉）
+            showNotification('Ctrl+Enter 特殊效果已触发！');
+        }
+        
+        function showNotification(message) {
+            const notification = document.createElement('div');
+            notification.textContent = message;
+            notification.style.cssText = `
+                position: fixed;
+                top: 20px;
+                right: 20px;
+                background: linear-gradient(45deg, #4ecdc4, #44a08d);
+                color: white;
+                padding: 15px 20px;
+                border-radius: 10px;
+                box-shadow: 0 5px 20px rgba(0,0,0,0.3);
+                z-index: 1000;
+                font-weight: bold;
+                animation: slideIn 0.5s ease-out;
+            `;
+            
+            document.body.appendChild(notification);
+            setTimeout(() => {
+                notification.style.animation = 'slideOut 0.5s ease-in forwards';
+                setTimeout(() => document.body.removeChild(notification), 500);
+            }, 3000);
+        }
+        
+        // 按键模拟函数
+        function simulateKey(key) {
+            logKeyEvent(`模拟按键: ${key}`);
+            
+            const event = new KeyboardEvent('keydown', {
+                key: key,
+                code: key,
+                bubbles: true,
+                cancelable: true
+            });
+            
+            document.dispatchEvent(event);
+            
+            // 模拟按键效果
+            const focusedElement = document.activeElement;
+            if (focusedElement && focusedElement.tagName === 'INPUT') {
+                switch(key) {
+                    case 'Enter':
+                        if (focusedElement.type === 'text') {
+                            simulateText('\n');
+                        }
+                        break;
+                    case 'Tab':
+                        focusedElement.blur();
+                        break;
+                    case 'Space':
+                        simulateText(' ');
+                        break;
+                    case 'Escape':
+                        focusedElement.blur();
+                        break;
+                }
+            }
+        }
+        
+        function simulateKeyCombo(combo) {
+            logKeyEvent(`模拟组合键: ${combo.toUpperCase()}`);
+            
+            const [modifier, key] = combo.split('+');
+            const event = new KeyboardEvent('keydown', {
+                key: key,
+                ctrlKey: modifier === 'ctrl',
+                altKey: modifier === 'alt',
+                shiftKey: modifier === 'shift',
+                bubbles: true,
+                cancelable: true
+            });
+            
+            document.dispatchEvent(event);
+            
+            // 特殊处理
+            if (combo === 'ctrl+enter') {
+                setTimeout(() => triggerCtrlEnterEffect(), 100);
+            } else if (combo === 'ctrl+c') {
+                // 模拟复制
+                if (window.getSelection().toString()) {
+                    logKeyEvent('模拟复制选中文本');
+                }
+            } else if (combo === 'ctrl+v') {
+                // 模拟粘贴
+                simulateText('[粘贴的内容]');
+            }
+        }
+        
+        function simulateText(text) {
+            logKeyEvent(`模拟输入文本: "${text}"`);
+            
+            const focusedElement = document.activeElement;
+            if (focusedElement && (focusedElement.tagName === 'INPUT' || focusedElement.tagName === 'TEXTAREA')) {
+                const currentValue = focusedElement.value;
+                const cursorPos = focusedElement.selectionStart;
+                
+                focusedElement.value = currentValue.slice(0, cursorPos) + text + currentValue.slice(cursorPos);
+                focusedElement.selectionStart = focusedElement.selectionEnd = cursorPos + text.length;
+                
+                // 触发input事件
+                focusedElement.dispatchEvent(new Event('input', { bubbles: true }));
+            } else {
+                // 如果没有焦点元素，在测试输入框中输入
+                const testInput = document.getElementById('testInput');
+                testInput.value += text;
+                testInput.focus();
+            }
+        }
+        
+        function clearKeyLog() {
+            document.getElementById('keyLogger').innerHTML = '键盘事件日志：<br>日志已清空...';
+            keyLogCount = 0;
+        }
+        
+        // 模拟光标移动函数（实际上无法真正移动系统光标）
+        function moveCursorTo(x, y) {
+            console.log(`尝试移动光标到位置: (${x}, ${y})`);
+            
+            // 更新显示的坐标
+            updateCoordinatesDisplay(x, y);
+            
+            // 视觉反馈
+            showMovementFeedback(x, y);
+            
+            // 在实际环境中，这里会调用系统API
+            // 例如: window.moveTo(x, y) 或使用其他方法
+            try {
+                // 尝试一些可能的方法（大多数会被浏览器阻止）
+                if (window.screenX !== undefined) {
+                    window.moveTo(x, y);
+                }
+                
+                // 创建鼠标事件来模拟
+                const event = new MouseEvent('mousemove', {
+                    clientX: x,
+                    clientY: y,
+                    screenX: x,
+                    screenY: y
+                });
+                document.dispatchEvent(event);
+                
+            } catch (error) {
+                console.log('浏览器安全限制阻止了光标移动:', error.message);
+            }
+        }
+        
+        function moveCursorToCenter() {
+            const centerX = window.innerWidth / 2;
+            const centerY = window.innerHeight / 2;
+            moveCursorTo(centerX, centerY);
+        }
+        
+        function moveCursorToCorner(corner) {
+            let x, y;
+            switch (corner) {
+                case 'top-left':
+                    x = 0; y = 0;
+                    break;
+                case 'top-right':
+                    x = window.innerWidth; y = 0;
+                    break;
+                case 'bottom-left':
+                    x = 0; y = window.innerHeight;
+                    break;
+                case 'bottom-right':
+                    x = window.innerWidth; y = window.innerHeight;
+                    break;
+            }
+            moveCursorTo(x, y);
+        }
+        
+        function startRandomMovement() {
+            if (isMoving) return;
+            
+            isMoving = true;
+            let count = 0;
+            const maxCount = 50; // 5秒，每100ms一次
+            
+            movementInterval = setInterval(() => {
+                if (count >= maxCount) {
+                    stopMovement();
+                    return;
+                }
+                
+                const x = Math.random() * window.innerWidth;
+                const y = Math.random() * window.innerHeight;
+                moveCursorTo(x, y);
+                count++;
+            }, 100);
+        }
+        
+        function drawCircle() {
+            if (isMoving) return;
+            
+            isMoving = true;
+            const centerX = window.innerWidth / 2;
+            const centerY = window.innerHeight / 2;
+            const radius = 100;
+            let angle = 0;
+            
+            movementInterval = setInterval(() => {
+                if (angle >= 360) {
+                    stopMovement();
+                    return;
+                }
+                
+                const x = centerX + radius * Math.cos(angle * Math.PI / 180);
+                const y = centerY + radius * Math.sin(angle * Math.PI / 180);
+                moveCursorTo(x, y);
+                angle += 5;
+            }, 50);
+        }
+        
+        function zigzagMovement() {
+            if (isMoving) return;
+            
+            isMoving = true;
+            let step = 0;
+            const steps = 20;
+            
+            movementInterval = setInterval(() => {
+                if (step >= steps) {
+                    stopMovement();
+                    return;
+                }
+                
+                const x = (step % 2 === 0) ? 100 : window.innerWidth - 100;
+                const y = 100 + (step * 30);
+                moveCursorTo(x, y);
+                step++;
+            }, 200);
+        }
+        
+        function stopMovement() {
+            isMoving = false;
+            if (movementInterval) {
+                clearInterval(movementInterval);
+                movementInterval = null;
+            }
+        }
+        
+        function updateCoordinatesDisplay(x, y) {
+            const coordElement = document.getElementById('coordinates');
+            coordElement.textContent = `X: ${Math.round(x)}, Y: ${Math.round(y)}`;
+        }
+        
+        function showMovementFeedback(x, y) {
+            // 清除之前的高亮
+            document.querySelectorAll('.target-area').forEach(area => {
+                area.classList.remove('active');
+            });
+            
+            // 随机高亮一个区域作为视觉反馈
+            const areas = document.querySelectorAll('.target-area');
+            const randomArea = areas[Math.floor(Math.random() * areas.length)];
+            randomArea.classList.add('active');
+            
+            setTimeout(() => {
+                randomArea.classList.remove('active');
+            }, 1000);
+        }
+        
+        // 监听真实的鼠标移动事件来更新显示
+        document.addEventListener('mousemove', (event) => {
+            if (!isMoving) {
+                updateCoordinatesDisplay(event.clientX, event.clientY);
+            }
+        });
+        
+        // 初始化显示
+        document.addEventListener('DOMContentLoaded', () => {
+            updateCoordinatesDisplay(0, 0);
+            console.log('光标控制页面已加载完成');
+            console.log('注意：由于浏览器安全限制，无法真正控制系统光标位置');
+        });
+        
+        // 页面卸载时清理
+        window.addEventListener('beforeunload', () => {
+            stopMovement();
+        });
+        
+        // 添加CSS动画
+        const style = document.createElement('style');
+        style.textContent = `
+            @keyframes slideIn {
+                from {
+                    transform: translateX(100%);
+                    opacity: 0;
+                }
+                to {
+                    transform: translateX(0);
+                    opacity: 1;
+                }
+            }
+            
+            @keyframes slideOut {
+                from {
+                    transform: translateX(0);
+                    opacity: 1;
+                }
+                to {
+                    transform: translateX(100%);
+                    opacity: 0;
+                }
+            }
+            
+            kbd {
+                background-color: #f1f3f4;
+                border: 1px solid #dadce0;
+                border-radius: 4px;
+                color: #3c4043;
+                display: inline-block;
+                font-family: 'Courier New', monospace;
+                font-size: 12px;
+                line-height: 20px;
+                padding: 0 6px;
+                text-align: center;
+                text-shadow: 0 1px 0 #fff;
+                vertical-align: middle;
+            }
+        `;
+        document.head.appendChild(style);
+    </script>
+</body>
+</html>

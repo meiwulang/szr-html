@@ -22,6 +22,8 @@ function cacheElements() {
     // ----- 测试按钮
     elements.testMediaPlayerButton = document.getElementById('test-media-player-btn');
     elements.testChatMediaButton = document.getElementById('test-chat-media');
+    // ----- 数字人重置按钮 -----
+    elements.resetDhButton = document.getElementById('reset-dh-button');
     // ----- 媒体框相关元素 -----
     elements.mediaFrame = document.getElementById('mediaFrame');
     elements.mediaContent = document.getElementById('mediaContent');
@@ -88,6 +90,7 @@ function cacheElements() {
     elements.submitConfigButton = document.getElementById('submit-config');
     // --- (2) 对话框面板
     elements.chatModal = document.getElementById('chatModal');
+    elements.closeChatModalButton = document.getElementById('close-chat-modal');
     elements.chatInput = document.getElementById('chat-input');
     elements.sendMessageButtonInChatModal = elements.chatModal.querySelector('button[type="button"]');
     elements.themeButtons = document.getElementById('theme-buttons');

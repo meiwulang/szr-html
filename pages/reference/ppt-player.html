@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WPS文档在线查看器</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Microsoft YaHei', sans-serif;
+            background-color: #f5f5f5;
+            color: #333;
+            line-height: 1.6;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+            overflow-y: auto; /* 确保body可滚动 */
+        }
+        .header {
+            text-align: center;
+            padding: 15px;
+            background-color: #fff;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            z-index: 100;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        h1 {
+            font-size: 24px;
+            color: #1e88e5;
+            margin-bottom: 10px;
+        }
+        .description {
+            color: #777;
+            font-size: 14px;
+            margin-bottom: 15px;
+        }
+        .controls {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 15px;
+        }
+        .input-group {
+            display: flex;
+            flex: 1;
+            max-width: 600px;
+        }
+        .url-input {
+            flex: 1;
+            padding: 8px 12px;
+            border: 1px solid #ddd;
+            border-radius: 4px 0 0 4px;
+            font-size: 14px;
+            outline: none;
+        }
+        .url-input:focus {
+            border-color: #1e88e5;
+        }
+        .content {
+            position: relative;
+            margin: 0 auto;
+            width: auto; /* 不再固定宽度 */
+            height: calc(100vh - 260px);
+            min-height: 400px; /* 确保最小高度 */
+            background-color: #fff;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            overflow: hidden;
+            padding: 0; /* 确保没有内边距 */
+            display: block; /* 使用块级显示 */
+            cursor: default; /* 恢复默认光标 */
+        }
+        .iframe-container {
+            display: block;
+            height: calc(100% - 36px); /* 减去header高度 */
+            border: none;
+            margin: 0;
+            padding: 0;
+        }
+        /* 当iframe获得焦点时应用的样式 */
+        .iframe-focused {
+            outline: 2px solid rgba(30, 136, 229, 0.3);
+        }
+        .btn {
+            display: inline-block;
+            padding: 8px 15px;
+            background-color: #1e88e5;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+            text-decoration: none;
+        }
+        .load-btn {
+            border-radius: 0 4px 4px 0;
+        }
+        .btn:hover {
+            background-color: #1976d2;
+        }
+        .btn-secondary {
+            background-color: #757575;
+        }
+        .btn-secondary:hover {
+            background-color: #616161;
+        }
+        .error-message {
+            color: #d32f2f;
+            font-size: 14px;
+            margin-top: 5px;
+            display: none;
+            text-align: center;
+        }
+        .footer {
+            text-align: center;
+            margin-top: 20px;
+            font-size: 12px;
+            color: #777;
+        }
+        /* 加载中样式 */
+        .loading {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: none; /* 初始状态下隐藏 */
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background-color: rgba(255, 255, 255, 0.9);
+            z-index: 10;
+        }
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 5px solid rgba(30, 136, 229, 0.2);
+            border-radius: 50%;
+            border-top-color: #1e88e5;
+            animation: spin 1s linear infinite;
+            margin-bottom: 15px;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        
+        /* 确保容器对齐 */
+        .container-wrapper {
+            display: flex;
+            justify-content: center;
+            width: 100%;
+            flex: 1;
+            position: relative;
+        }
+        
+        /* 添加拖动时的视觉效果 */
+        .dragging {
+            opacity: 0.9;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+        }
+        
+        /* 内容区域标题栏样式 */
+        .content-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 6px 12px;
+            background-color: #f0f7ff;
+            border-bottom: 1px solid #d9e8f7;
+            cursor: move; /* 光标显示为可拖动 */
+            user-select: none; /* 防止文本被选中 */
+            height: 36px;
+        }
+        
+        .content-header-title {
+            font-size: 14px;
+            color: #1e88e5;
+            font-weight: 500;
+        }
+        
+        .content-header-controls {
+            display: flex;
+            gap: 8px;
+        }
+        
+        .content-header-button {
+            background: none;
+            border: none;
+            color: #777;
+            cursor: pointer;
+            font-size: 16px;
+            padding: 2px 5px;
+            border-radius: 4px;
+        }
+        
+        .content-header-button:hover {
+            background-color: rgba(0, 0, 0, 0.05);
+            color: #1e88e5;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>WPS文档在线查看器</h1>
+        <p class="description">在此查看和播放WPS云文档和演示文稿</p>
+        
+        <div class="controls">
+            <div class="input-group">
+                <input type="text" class="url-input" id="docUrl" placeholder="请输入WPS文档链接 (https://kdocs.cn/l/开头)" />
+                <button class="btn load-btn" id="loadButton">加载文档</button>
+            </div>
+            <a href="https://www.kdocs.cn/latest" target="_blank" class="btn btn-secondary">打开WPS云文档</a>
+        </div>
+        <div id="errorMessage" class="error-message">请输入有效的WPS文档链接 (必须以https://kdocs.cn/l/开头)</div>
+    </div>
+    
+    <div class="container-wrapper">
+        <div class="content" id="contentContainer">
+            <!-- 添加标题栏作为拖动把手 -->
+            <div class="content-header" id="contentHeader">
+                <div class="content-header-title">WPS文档查看器</div>
+                <div class="content-header-controls">
+                    <button class="content-header-button" id="minMaxButton" title="最小化/最大化">□</button>
+                    <button class="content-header-button" id="closeButton" title="关闭">×</button>
+                </div>
+            </div>
+            
+            <!-- 加载中指示器 -->
+            <div id="loading" class="loading">
+                <div class="spinner"></div>
+                <p>正在加载文档，请稍候...</p>
+            </div>
+            
+            <iframe 
+                src="https://kdocs.cn/l/cbHELEhJ7wJU" 
+                class="iframe-container" 
+                frameborder="0" 
+                name="kdocsFrame"
+                id="kdocsFrame"
+                scrolling="auto"
+                width="900"
+                height="100%"
+                allowfullscreen>
+            </iframe>
+        </div>
+    </div>
+    
+    <div class="footer">
+        © 2024 WPS文档在线查看器 | 技术支持：金山文档
+    </div>
+
+    <script>
+        // 获取元素
+        const docUrlInput = document.getElementById('docUrl');
+        const loadButton = document.getElementById('loadButton');
+        const kdocsFrame = document.getElementById('kdocsFrame');
+        const errorMessage = document.getElementById('errorMessage');
+        const content = document.getElementById('contentContainer');
+        const contentHeader = document.getElementById('contentHeader');
+        const minMaxButton = document.getElementById('minMaxButton');
+        const closeButton = document.getElementById('closeButton');
+        const loading = document.getElementById('loading');
+        const containerWrapper = document.querySelector('.container-wrapper');
+        
+        // 鼠标滚轮控制变量
+        let iframeHasFocus = false;
+        
+        // 窗口状态变量
+        let isWindowMinimized = false;
+        let originalHeight = '';
+        
+        // 全局声明焦点指示器变量
+        let focusIndicator;
+        
+        // 拖动相关变量与函数
+        let isDragging = false;
+        let dragStartX = 0;
+        let dragStartY = 0;
+        let elementStartX = 0;
+        let elementStartY = 0;
+        
+        // 初始化拖动功能
+        function initDraggable() {
+            // 拖动开始
+            function startDrag(e) {
+                // 只响应鼠标左键
+                if (e.button !== 0) return;
+                
+                isDragging = true;
+                content.classList.add('dragging');
+                
+                // 记录起始位置
+                dragStartX = e.clientX;
+                dragStartY = e.clientY;
+                
+                // 获取元素当前位置
+                const rect = content.getBoundingClientRect();
+                elementStartX = rect.left;
+                elementStartY = rect.top;
+                
+                // 阻止默认行为和冒泡
+                e.preventDefault();
+                e.stopPropagation();
+            }
+            
+            // 拖动过程
+            function drag(e) {
+                if (!isDragging) return;
+                
+                // 计算位移
+                const deltaX = e.clientX - dragStartX;
+                const deltaY = e.clientY - dragStartY;
+                
+                // 设置新位置
+                content.style.position = 'absolute';
+                content.style.left = (elementStartX + deltaX) + 'px';
+                content.style.top = (elementStartY + deltaY) + 'px';
+                content.style.margin = 0; // 移除默认边距
+                
+                // 阻止默认行为和冒泡
+                e.preventDefault();
+                e.stopPropagation();
+            }
+            
+            // 拖动结束
+            function endDrag() {
+                if (!isDragging) return;
+                
+                isDragging = false;
+                content.classList.remove('dragging');
+            }
+            
+            // 注册事件监听器 - 只在header上启用拖动
+            contentHeader.addEventListener('mousedown', startDrag);
+            document.addEventListener('mousemove', drag);
+            document.addEventListener('mouseup', endDrag);
+        }
+        
+        // 初始化控制按钮功能
+        function initControlButtons() {
+            // 最小化/最大化按钮
+            minMaxButton.addEventListener('click', function() {
+                if (isWindowMinimized) {
+                    // 恢复窗口
+                    content.style.height = originalHeight;
+                    kdocsFrame.style.display = 'block';
+                    minMaxButton.textContent = '□';
+                    minMaxButton.title = '最小化';
+                } else {
+                    // 最小化窗口
+                    originalHeight = content.style.height;
+                    content.style.height = '36px'; // 只保留header高度
+                    kdocsFrame.style.display = 'none';
+                    minMaxButton.textContent = '□';
+                    minMaxButton.title = '最大化';
+                }
+                isWindowMinimized = !isWindowMinimized;
+            });
+            
+            // 关闭按钮 - 隐藏content
+            closeButton.addEventListener('click', function() {
+                content.style.display = 'none';
+            });
+        }
+        
+        // 让content适应iframe尺寸
+        function adjustContentToIframe() {
+            if (kdocsFrame) {
+                // 检查iframe是否有指定宽度
+                if (kdocsFrame.width) {
+                    // 使content宽度适应iframe宽度
+                    content.style.width = kdocsFrame.width + 'px';
+                    console.log('调整content宽度为iframe宽度: ' + kdocsFrame.width + 'px');
+                } else {
+                    // 如果iframe没有指定宽度，使用默认宽度
+                    content.style.width = '900px';
+                }
+            }
+        }
+        
+        // 页面加载和调整大小时调整内容
+        window.addEventListener('load', function() {
+            // 延迟执行以确保DOM完全渲染
+            setTimeout(function() {
+                adjustContentToIframe();
+                // 隐藏加载指示器
+                loading.style.display = 'none';
+                console.log('页面加载完成，调整content尺寸');
+                
+                // 初始化拖动功能
+                initDraggable();
+                
+                // 初始化控制按钮
+                initControlButtons();
+                
+                // 添加iframe焦点状态指示器
+                focusIndicator = document.createElement('div');
+                focusIndicator.id = 'focus-indicator';
+                focusIndicator.style.cssText = `
+                    position: fixed;
+                    top: 10px;
+                    left: 50%;
+                    transform: translateX(-50%);
+                    background: rgba(0, 0, 0, 0.7);
+                    color: #fff;
+                    padding: 8px 16px;
+                    border-radius: 20px;
+                    font-size: 14px;
+                    z-index: 1000;
+                    transition: all 0.3s ease;
+                    opacity: 0;
+                    pointer-events: none;
+                `;
+                document.body.appendChild(focusIndicator);
+                
+                // 添加跨域警告
+                // const crossDomainWarning = document.createElement('div');
+                // crossDomainWarning.style.cssText = `
+                //     position: fixed;
+                //     bottom: 70px;
+                //     left: 20px;
+                //     padding: 12px 16px;
+                //     background: rgba(241, 196, 15, 0.9);
+                //     color: #000;
+                //     border-radius: 6px;
+                //     font-size: 14px;
+                //     z-index: 1002;
+                //     box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+                //     max-width: 350px;
+                //     line-height: 1.4;
+                // `;
+                // crossDomainWarning.innerHTML = `
+                //     <div style="font-weight:bold;margin-bottom:5px;">⚠️ 跨域安全限制提示</div>
+                //     <div>由于浏览器同源策略，无法直接控制跨域iframe内容。测试焦点和键盘事件可能不会按预期工作。</div>
+                // `;
+                // document.body.appendChild(crossDomainWarning);
+                
+                // 创建按钮容器，使按钮垂直排列
+                const buttonContainer = document.createElement('div');
+                buttonContainer.style.cssText = `
+                    position: fixed;
+                    bottom: 20px;
+                    left: 20px;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 10px;
+                    z-index: 1001;
+                `;
+                document.body.appendChild(buttonContainer);
+                
+                // 添加"输入Ctrl+Enter"按钮
+                const ctrlEnterBtn = document.createElement('button');
+                ctrlEnterBtn.textContent = '输入 Ctrl+Enter';
+                ctrlEnterBtn.style.cssText = `
+                    padding: 8px 16px;
+                    background: #2ecc71;
+                    color: white;
+                    border: none;
+                    border-radius: 4px;
+                    cursor: pointer;
+                    width: 150px;
+                    text-align: center;
+                    box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+                `;
+                ctrlEnterBtn.onclick = function() {
+                    console.log('尝试强力获取焦点并模拟 Ctrl+Enter 键');
+                    
+                    // 强力获取焦点的一系列方法
+                    forceFocus(kdocsFrame, function() {
+                        // 焦点获取成功后，模拟Ctrl+Enter按键
+                        simulateKeyboardShortcut('Enter', true, false);
+                        
+                        // 显示状态
+                        focusIndicator.textContent = '已模拟: Ctrl+Enter';
+                        focusIndicator.style.background = 'rgba(46, 204, 113, 0.8)';
+                        focusIndicator.style.opacity = '1';
+                        
+                        // 3秒后隐藏
+                        setTimeout(() => {
+                            focusIndicator.style.opacity = '0';
+                        }, 3000);
+                    });
+                };
+                buttonContainer.appendChild(ctrlEnterBtn);
+                
+                // 添加"输入F11"按钮
+                const f11Btn = document.createElement('button');
+                f11Btn.textContent = '输入 F11';
+                f11Btn.style.cssText = `
+                    padding: 8px 16px;
+                    background: #9b59b6;
+                    color: white;
+                    border: none;
+                    border-radius: 4px;
+                    cursor: pointer;
+                    width: 150px;
+                    text-align: center;
+                    box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+                `;
+                f11Btn.onclick = function() {
+                    console.log('尝试强力获取焦点并模拟 F11 键');
+                    
+                    // 强力获取焦点的一系列方法
+                    forceFocus(kdocsFrame, function() {
+                        // 焦点获取成功后，模拟F11按键
+                        simulateKeyboardShortcut('F11', false, false);
+                        
+                        // 显示状态
+                        focusIndicator.textContent = '已模拟: F11';
+                        focusIndicator.style.background = 'rgba(155, 89, 182, 0.8)';
+                        focusIndicator.style.opacity = '1';
+                        
+                        // 3秒后隐藏
+                        setTimeout(() => {
+                            focusIndicator.style.opacity = '0';
+                        }, 3000);
+                    });
+                };
+                buttonContainer.appendChild(f11Btn);
+                
+                // 添加按钮用于测试iframe焦点
+                const testFocusBtn = document.createElement('button');
+                testFocusBtn.textContent = '测试iframe焦点';
+                testFocusBtn.style.cssText = `
+                    padding: 8px 16px;
+                    background: #1e88e5;
+                    color: white;
+                    border: none;
+                    border-radius: 4px;
+                    cursor: pointer;
+                    width: 150px;
+                    text-align: center;
+                    box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+                `;
+                testFocusBtn.onclick = function() {
+                    // 尝试让iframe获取焦点
+                    kdocsFrame.focus();
+                    console.log('尝试让iframe获取焦点');
+                    
+                    // 验证是否获得焦点
+                    setTimeout(() => {
+                        const activeElement = document.activeElement;
+                        console.log('当前活动元素:', activeElement);
+                        
+                        if (activeElement === kdocsFrame) {
+                            console.log('✅ iframe成功获得焦点');
+                            focusIndicator.textContent = '✅ iframe成功获得焦点';
+                            focusIndicator.style.background = 'rgba(46, 204, 113, 0.8)';
+                        } else {
+                            console.log('❌ iframe未能获得焦点');
+                            focusIndicator.textContent = '❌ iframe未能获得焦点';
+                            focusIndicator.style.background = 'rgba(231, 76, 60, 0.8)';
+                        }
+                        focusIndicator.style.opacity = '1';
+                        
+                        // 3秒后隐藏
+                        setTimeout(() => {
+                            focusIndicator.style.opacity = '0';
+                        }, 3000);
+                    }, 100);
+                };
+                buttonContainer.appendChild(testFocusBtn);
+                
+                // 添加焦点监听器
+                kdocsFrame.addEventListener('focus', function() {
+                    console.log('✅ iframe获得焦点');
+                    focusIndicator.textContent = '✅ iframe已获得焦点';
+                    focusIndicator.style.background = 'rgba(46, 204, 113, 0.8)';
+                    focusIndicator.style.opacity = '1';
+                    
+                    // 3秒后隐藏
+                    setTimeout(() => {
+                        focusIndicator.style.opacity = '0';
+                    }, 3000);
+                });
+                
+                kdocsFrame.addEventListener('blur', function() {
+                    console.log('❌ iframe失去焦点');
+                    focusIndicator.textContent = '❌ iframe失去焦点';
+                    focusIndicator.style.background = 'rgba(231, 76, 60, 0.8)';
+                    focusIndicator.style.opacity = '1';
+                    
+                    // 3秒后隐藏
+                    setTimeout(() => {
+                        focusIndicator.style.opacity = '0';
+                    }, 3000);
+                });
+                
+                // 添加键盘事件监听器，验证iframe能否接收键盘事件
+                kdocsFrame.addEventListener('keydown', function(e) {
+                    console.log(`iframe接收到键盘事件: ${e.key}`);
+                    focusIndicator.textContent = `接收到键: ${e.key}`;
+                    focusIndicator.style.background = 'rgba(52, 152, 219, 0.8)';
+                    focusIndicator.style.opacity = '1';
+                    
+                    // 3秒后隐藏
+                    setTimeout(() => {
+                        focusIndicator.style.opacity = '0';
+                    }, 3000);
+                });
+            }, 1000);
+        });
+        
+        // 监听窗口大小变化
+        window.addEventListener('resize', function() {
+            adjustContentToIframe();
+        });
+        
+        // 处理iframe焦点
+        function handleIframeFocus() {
+            // 监听鼠标进入iframe区域
+            content.addEventListener('mouseenter', function() {
+                iframeHasFocus = true;
+                kdocsFrame.classList.add('iframe-focused');
+            });
+            
+            // 监听鼠标离开iframe区域
+            content.addEventListener('mouseleave', function() {
+                iframeHasFocus = false;
+                kdocsFrame.classList.remove('iframe-focused');
+            });
+            
+            // 阻止body在iframe有焦点时的滚轮事件
+            document.addEventListener('wheel', function(e) {
+                if (iframeHasFocus) {
+                    // 阻止事件冒泡和默认行为
+                    e.stopPropagation();
+                    // 不阻止默认行为，因为我们仍然希望iframe内部可以滚动
+                }
+            }, { passive: false });
+        }
+        
+        // 初始化iframe焦点处理
+        handleIframeFocus();
+        
+        // 监听iframe加载完成事件，调整内容区域
+        kdocsFrame.addEventListener('load', function() {
+            // 确保iframe内容加载完成后再次调整尺寸
+            setTimeout(function() {
+                adjustContentToIframe();
+                // 隐藏加载中状态
+                loading.style.display = 'none';
+                console.log('iframe加载完成，调整content尺寸');
+                
+                // 尝试聚焦iframe并模拟键盘操作
+                setTimeout(function() {
+                    try {
+                        console.log('尝试聚焦iframe并模拟键盘快捷键...');
+                        
+                        // 聚焦iframe
+                        kdocsFrame.focus();
+                        console.log('iframe已聚焦');
+                        
+                        // 模拟Ctrl+Enter按键
+                        simulateKeyboardShortcut('Enter', true, false);
+                        
+                        // 短暂延迟后模拟F11按键
+                        setTimeout(function() {
+                            simulateKeyboardShortcut('F11', false, false);
+                        }, 800);
+                    } catch (e) {
+                        console.error('模拟键盘操作时出错:', e);
+                    }
+                }, 1500);
+            }, 500);
+        });
+        
+        // 模拟键盘快捷键
+        function simulateKeyboardShortcut(key, ctrlKey, altKey) {
+            console.log(`模拟按键: ${ctrlKey ? 'Ctrl+' : ''}${altKey ? 'Alt+' : ''}${key}`);
+            
+            try {
+                // 创建keydown事件
+                const keyDownEvent = new KeyboardEvent('keydown', {
+                    key: key,
+                    code: key === 'Enter' ? 'Enter' : 'F11',
+                    keyCode: key === 'Enter' ? 13 : 122,
+                    which: key === 'Enter' ? 13 : 122,
+                    ctrlKey: ctrlKey,
+                    altKey: altKey,
+                    bubbles: true,
+                    cancelable: true
+                });
+                
+                // 发送keydown事件给iframe
+                kdocsFrame.dispatchEvent(keyDownEvent);
+                console.log(`已发送keydown事件: ${key}`);
+                
+                // 创建keyup事件
+                const keyUpEvent = new KeyboardEvent('keyup', {
+                    key: key,
+                    code: key === 'Enter' ? 'Enter' : 'F11',
+                    keyCode: key === 'Enter' ? 13 : 122,
+                    which: key === 'Enter' ? 13 : 122,
+                    ctrlKey: ctrlKey,
+                    altKey: altKey,
+                    bubbles: true,
+                    cancelable: true
+                });
+                
+                // 发送keyup事件给iframe
+                setTimeout(function() {
+                    kdocsFrame.dispatchEvent(keyUpEvent);
+                    console.log(`已发送keyup事件: ${key}`);
+                }, 100);
+                
+                // 尝试另一种方法：创建按键事件并分发到document
+                if (key === 'F11') {
+                    console.log('尝试通过document分发F11事件');
+                    document.documentElement.dispatchEvent(keyDownEvent);
+                    setTimeout(() => {
+                        document.documentElement.dispatchEvent(keyUpEvent);
+                    }, 100);
+                }
+            } catch (e) {
+                console.error(`模拟${key}键时出错:`, e);
+            }
+        }
+        
+        // 处理粘贴事件，自动清理金山文档前缀
+        docUrlInput.addEventListener('paste', function(e) {
+            // 允许默认粘贴行为发生
+            setTimeout(() => {
+                let pastedText = this.value;
+                
+                // 去除金山文档前缀
+                const prefix = "【金山文档 | WPS云文档】 飞鼠AI汇报版（新） ";
+                if (pastedText.includes(prefix)) {
+                    pastedText = pastedText.replace(prefix, "");
+                    this.value = pastedText;
+                }
+                
+                // 自动清理URL中的其他可能干扰字符
+                cleanupUrl();
+            }, 0);
+        });
+        
+        // 自动清理URL的辅助函数
+        function cleanupUrl() {
+            let url = docUrlInput.value.trim();
+            
+            // 查找URL中的https或http
+            const httpsIndex = url.indexOf('https://');
+            const httpIndex = url.indexOf('http://');
+            
+            // 如果找到了协议，截取从协议开始的部分
+            if (httpsIndex !== -1) {
+                url = url.substring(httpsIndex);
+                docUrlInput.value = url;
+            } else if (httpIndex !== -1) {
+                url = url.substring(httpIndex);
+                docUrlInput.value = url;
+            }
+        }
+        
+        // 加载文档按钮点击事件
+        loadButton.addEventListener('click', function() {
+            loadDocument();
+        });
+        
+        // 输入框回车事件
+        docUrlInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                loadDocument();
+            }
+        });
+        
+        // 输入框输入事件 - 检测并提示URL错误
+        docUrlInput.addEventListener('input', function() {
+            // 如果输入内容看起来像URL，尝试自动清理
+            if (this.value.includes('//') || this.value.includes('kdocs')) {
+                cleanupUrl();
+            }
+        });
+        
+        // 加载文档函数
+        function loadDocument() {
+            // 先清理URL
+            cleanupUrl();
+            
+            let url = docUrlInput.value.trim();
+            
+            // 验证URL格式
+            if (!url) {
+                showError('请输入WPS文档链接');
+                return;
+            }
+            
+            // 再次确保URL是以https://或http://开头的
+            if (!url.startsWith('https://') && !url.startsWith('http://')) {
+                url = 'https://' + url;
+                docUrlInput.value = url;
+            }
+            
+            // 检查是否以kdocs.cn/l/开头
+            if (!url.includes('kdocs.cn/l/')) {
+                showError('链接必须包含 kdocs.cn/l/ 路径');
+                return;
+            }
+            
+            // 隐藏错误信息
+            hideError();
+            
+            // 显示加载中
+            loading.style.display = 'flex';
+            
+            // 加载文档到iframe
+            kdocsFrame.src = url;
+            
+            console.log('文档正在加载中，加载完成后将尝试模拟Ctrl+Enter和F11快捷键');
+        }
+        
+        // 显示错误信息
+        function showError(message) {
+            errorMessage.textContent = message;
+            errorMessage.style.display = 'block';
+        }
+        
+        // 隐藏错误信息
+        function hideError() {
+            errorMessage.style.display = 'none';
+        }
+        
+        // 创建监听器以捕获页面中的所有导航
+        document.addEventListener('click', function(e) {
+            // 找到所有点击的链接
+            let target = e.target;
+            while(target && target.tagName !== 'A') {
+                target = target.parentElement;
+            }
+            
+            // 如果点击的是链接
+            if (target && target.tagName === 'A') {
+                // 检查链接是否尝试离开当前页面
+                if ((target.target === '_top' || target.target === '_blank' || !target.target) && 
+                    !target.classList.contains('btn-secondary')) {
+                    // 阻止默认行为
+                    e.preventDefault();
+                    
+                    // 获取链接地址
+                    const href = target.href;
+                    
+                    // 如果是金山文档的链接，在iframe中打开
+                    if (href.includes('kdocs.cn')) {
+                        // 显示加载中
+                        loading.style.display = 'flex';
+                        
+                        kdocsFrame.src = href;
+                    } else {
+                        // 如果是外部链接，在新窗口打开
+                        window.open(href, '_blank');
+                    }
+                }
+            }
+        }, true);
+
+        // 阻止iframe区域的滚轮事件传播到body
+        content.addEventListener('wheel', function(e) {
+            // 当鼠标在iframe区域内时，阻止事件冒泡，防止外部页面滚动
+            e.stopPropagation();
+        }, { passive: false });
+        
+        // 初始调整content尺寸
+        adjustContentToIframe();
+
+        // 强力获取焦点的函数
+        function forceFocus(element, callback) {
+            // 视觉反馈
+            focusIndicator.textContent = '正在获取焦点...';
+            focusIndicator.style.background = 'rgba(52, 152, 219, 0.8)';
+            focusIndicator.style.opacity = '1';
+            
+            // 1. 滚动到元素位置
+            element.scrollIntoView({behavior: 'auto', block: 'center'});
+            
+            // 2. 模拟鼠标点击序列
+            const rect = element.getBoundingClientRect();
+            const centerX = Math.round(rect.left + rect.width / 2);
+            const centerY = Math.round(rect.top + rect.height / 2);
+            console.log(`iframe中心位置: x=${centerX}, y=${centerY}`);
+            
+            // 鼠标移动事件
+            element.dispatchEvent(new MouseEvent('mouseover', {
+                bubbles: true, cancelable: true, view: window,
+                clientX: centerX, clientY: centerY
+            }));
+            
+            element.dispatchEvent(new MouseEvent('mouseenter', {
+                bubbles: false, cancelable: true, view: window,
+                clientX: centerX, clientY: centerY
+            }));
+            
+            // 延迟执行点击事件
+            setTimeout(() => {
+                // 模拟点击
+                element.dispatchEvent(new MouseEvent('mousedown', {
+                    bubbles: true, cancelable: true, view: window,
+                    clientX: centerX, clientY: centerY, button: 0
+                }));
+                
+                setTimeout(() => {
+                    element.dispatchEvent(new MouseEvent('mouseup', {
+                        bubbles: true, cancelable: true, view: window,
+                        clientX: centerX, clientY: centerY, button: 0
+                    }));
+                    
+                    element.dispatchEvent(new MouseEvent('click', {
+                        bubbles: true, cancelable: true, view: window,
+                        clientX: centerX, clientY: centerY, button: 0
+                    }));
+                    
+                    // 3. 直接调用focus方法
+                    element.focus({preventScroll: true});
+                    
+                    // 4. 再次尝试使用focusWithin
+                    setTimeout(() => {
+                        try {
+                            // 尝试获取iframe的contentDocument（可能失败，取决于跨域限制）
+                            if (element.contentDocument) {
+                                element.contentDocument.body.focus();
+                                element.contentDocument.defaultView.focus();
+                            }
+                        } catch (e) {
+                            console.log('无法访问iframe内容（跨域限制）');
+                        }
+                        
+                        // 检查是否成功获得焦点
+                        setTimeout(() => {
+                            const activeElement = document.activeElement;
+                            if (activeElement === element) {
+                                focusIndicator.textContent = '✅ 成功获取焦点';
+                                focusIndicator.style.background = 'rgba(46, 204, 113, 0.8)';
+                                console.log('成功获取iframe焦点');
+                            } else {
+                                focusIndicator.textContent = '⚠️ 可能无法获取焦点（跨域限制）';
+                                focusIndicator.style.background = 'rgba(230, 126, 34, 0.8)';
+                                console.log('未能获取iframe焦点，继续执行');
+                            }
+                            
+                            // 无论焦点是否获得，都继续执行回调
+                            setTimeout(() => {
+                                if (typeof callback === 'function') {
+                                    callback();
+                                }
+                            }, 500);
+                        }, 100);
+                    }, 50);
+                }, 50);
+            }, 50);
+        }
+    </script>
+</body>
+</html>
