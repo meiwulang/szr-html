@@ -242,7 +242,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let loopCounter = 0;
     let loopTimerId = null;
     let selectedItemIndex = -1; // 新增：当前选中的项目索引
-    let techMediaPositionMode = 0; // 0: 随机左右, 1: 总是左, 2: 总是右，3：左右交替
+    let techMediaPositionMode = 6; // 0: 随机左右, 1: 总是左, 2: 总是右，3：顶部，4：中心，5：底部，6：左右交替
     // let dhForTechMediaPositionMode = 3; // 0: 随机左右, 1: 总是左, 2: 总是右，3：左右交替
     // 适应1080 x 1886的小尺寸
     let dhSizeForTechMedia = {
@@ -252,6 +252,17 @@ document.addEventListener('DOMContentLoaded', function() {
 
     let dhMarginXForTechMedia = 80;
     let dhMarginYForTechMedia = 0;
+    
+    // 添加全局媒体设置
+    const techMediaPlaySettings = {
+        autoCloseEnabled: true,     // 是否启用自动关闭
+        autoCloseOnManualUpload: false,     // 是否在手动上传时取消自动关闭
+        autoCloseOnUpload: true,     // 是否在自动关闭后清空媒体框
+        imageDisplayTime: 5000,     // 图片显示时间(毫秒)
+        fadeOutTime: 500           // 淡出动画时间(毫秒)
+    };
+
+    let techMediaIsClosed = true;
 
     // let lastUploadedUrl = null;
 
@@ -399,6 +410,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     `;
 
                     // 定义片段着色器源码
+                    // 改进的片段着色器源码 - 解决边缘线问题
                     const fragmentShaderSource = `
                         precision highp float;
                         uniform sampler2D u_image;
@@ -406,7 +418,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         uniform float u_tolerance;
                         uniform float u_antiAliasing;
                         varying vec2 v_texCoord;
-                        
+
                         // RGB到HSV转换函数
                         vec3 rgb2hsv(vec3 c) {
                             vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -417,50 +429,84 @@ document.addEventListener('DOMContentLoaded', function() {
                             float e = 1.0e-10;
                             return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
                         }
-                        
+
+                        // 计算HSV色彩空间中的实际距离
+                        float hsvDistance(vec3 hsv1, vec3 hsv2) {
+                            // 色相(H)的环形距离计算
+                            float hDiff = abs(hsv1.x - hsv2.x);
+                            hDiff = min(hDiff, 1.0 - hDiff); // 处理色相环形特性
+                            
+                            // 饱和度(S)和明度(V)的线性距离
+                            float sDiff = abs(hsv1.y - hsv2.y);
+                            float vDiff = abs(hsv1.z - hsv2.z);
+                            
+                            // 加权距离计算（色相权重较高）
+                            return sqrt(pow(hDiff * 2.0, 2.0) + pow(sDiff, 2.0) + pow(vDiff, 2.0));
+                        }
+
+                        // RGB距离计算（保持0-255范围）
+                        float rgbDistance(vec3 rgb1, vec3 rgb2) {
+                            vec3 diff = (rgb1 - rgb2) * 255.0; // 转回0-255范围
+                            return sqrt(dot(diff, diff));
+                        }
+
                         void main() {
                             vec4 color = texture2D(u_image, v_texCoord);
+                            
+                            // 保持原有的HSV计算方式，但改进距离算法
                             vec3 hsv = rgb2hsv(color.rgb);
                             vec3 bgHsv = rgb2hsv(u_bgColor);
                             
-                            // 归一化HSV值和容差
-                            float tolerance = u_tolerance;
-                            float antiAliasing = max(0.1, u_antiAliasing * 10.0); // 缩放抗锯齿强度
+                            // RGB欧几里得距离（0-255范围）
+                            float rgbDist = rgbDistance(color.rgb, u_bgColor);
                             
-                            // 计算当前像素与背景色在HSV空间的距离
-                            float hDiff = abs(hsv.x - bgHsv.x) * 360.0; // 转为0-360范围
-                            float sDiff = abs(hsv.y - bgHsv.y) * 100.0; // 转为0-100范围
-                            float vDiff = abs(hsv.z - bgHsv.z) * 100.0; // 转为0-100范围
+                            // HSV各分量差值（转为0-255范围以匹配容差）
+                            float hDiff = abs(hsv.x - bgHsv.x) * 255.0;
+                            float sDiff = abs(hsv.y - bgHsv.y) * 255.0;
+                            float vDiff = abs(hsv.z - bgHsv.z) * 255.0;
                             
-                            // 检查是否在背景色范围内
-                            bool isInCore = (hDiff <= tolerance) && (sDiff <= tolerance) && (vDiff <= tolerance);
+                            // 使用RGB距离作为主要判断依据
+                            float tolerance = u_tolerance;  // 保持原有容差范围 0-255
+                            float antiAlias = u_antiAliasing * 50.0; // 将0-1.0转换为0-50的像素范围
                             
-                            // 检查是否在边缘区域（用于抗锯齿）
-                            bool isInEdge = (hDiff <= tolerance + antiAliasing) && 
-                                            (sDiff <= tolerance + antiAliasing) && 
-                                            (vDiff <= tolerance + antiAliasing);
+                            // 计算alpha值
+                            float alpha = 1.0;
                             
-                            if (isInCore) {
-                                // 完全透明
-                                gl_FragColor = vec4(color.rgb, 0.0);
-                            } else if (isInEdge && antiAliasing > 0.0) {
-                                // 边缘区域，应用抗锯齿
-                                // 计算该像素有多接近背景色
-                                float edgeDist = max(max(
-                                    (hDiff - tolerance) / antiAliasing,
-                                    (sDiff - tolerance) / antiAliasing),
-                                    (vDiff - tolerance) / antiAliasing
-                                );
-                                
-                                // 平滑过渡
-                                // float alpha = smoothstep(0.0, 1.0, edgeDist);
-                                // gl_FragColor = vec4(color.rgb, alpha);
+                            // 特殊处理：容差为0时不做任何处理，直接显示原图
+                            if (tolerance <= 0.0) {
+                                alpha = 1.0;
                             } else {
-                                // 完全不透明
-                                gl_FragColor = color;
+                                // 正常的抠图处理逻辑
+                                if (rgbDist <= tolerance) {
+                                    // 核心区域 - 完全透明
+                                    alpha = 0.0;
+                                } else if (antiAlias > 0.0 && rgbDist <= tolerance + antiAlias) {
+                                    // 边缘区域 - 平滑过渡（只有当抗锯齿>0时才处理）
+                                    float edgeRatio = (rgbDist - tolerance) / antiAlias;
+                                    alpha = smoothstep(0.0, 1.0, edgeRatio);
+                                    
+                                    // 边缘锐化处理，让过渡更陡峭
+                                    alpha = pow(alpha, 2.0);
+                                }
+                                
+                                // 额外的HSV边缘细化处理（针对边缘线问题）
+                                // 只有在tolerance > 0 且存在边缘区域时才执行
+                                if (tolerance > 0.0 && alpha > 0.0 && alpha < 0.8) {
+                                    // 检查HSV各分量是否也接近背景色
+                                    bool hsvSimilar = (hDiff <= tolerance * 1.2) && 
+                                                    (sDiff <= tolerance * 1.2) && 
+                                                    (vDiff <= tolerance * 1.2);
+                                    
+                                    if (hsvSimilar) {
+                                        alpha *= 0.2; // 大幅降低相似HSV区域的不透明度
+                                    }
+                                }
                             }
+                            
+                            gl_FragColor = vec4(color.rgb, alpha * color.a);
                         }
                     `;
+
 
                     // 检查是否应该使用WebGL (从UI设置中获取)
                     const webglSupported = webgl.initWebGLContext(els.canvas, vertexShaderSource, fragmentShaderSource, true);
@@ -757,12 +803,26 @@ document.addEventListener('DOMContentLoaded', function() {
                         const messageData = data.data;
                         if (messageData.type === 'text' && messageData.url) {
                             // 检查是否是流式消息的开始
-                            handleSystemStream(messageData.url);
+                            handleSystemMessageStream(messageData.url);
                         } else if (messageData.type === 'video' && messageData.url) {
+                            // 显示视频到媒体框
+                            displayAndPlayVideo(messageData.url, els.mediaContent);
+                            // 打开媒体框
+                            toggleMediaFrameAndPositionDH();
                         } else if (messageData.type === 'image' && messageData.url) {
+                            displayImage(messageData.url, els.mediaContent);
+                            // 打开媒体框
+                            toggleMediaFrameAndPositionDH();
                         } else if (messageData.type === 'music' && messageData.url) {
-                            addAndPlayBackgroundMusic(messageData);
+                            // 改用现有的方法
+                            displayAndPlayAudio(messageData.url, els.mediaContent);
+                            // 打开媒体框
+                            toggleMediaFrameAndPositionDH();
                         } else if (messageData.type === 'ppt' && messageData.url) {
+                            // 打开观众窗口
+                            // displayIframeWPSPPT(messageData.url);
+                        } else if (messageData.type === 'cmd' && messageData.url) {
+
                         }
                     }
                 });
@@ -792,6 +852,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     },
                     onDisconnected: (data) => {
                         console.log('远程控制连接断开:', data);
+                        els.connectWSButton.style.display = 'block';
+                        els.disconWsButton.style.display = 'none';
                         updateOCStatusHTML('<span style="color: red;">远程控制连接断开...</span>');
                     },
                     onError: (error) => {
@@ -807,6 +869,8 @@ document.addEventListener('DOMContentLoaded', function() {
                             const clientId = ocMessageData.client_id;
                             console.log('远程控制客户端ID:', clientId);
                             // 更新UI
+                            els.connectWSButton.style.display = 'none';
+                            els.disconWsButton.style.display = 'block';
                             updateOCStatusHTML(`<span style="color: blue;">本机远控ID: <p style="margin: 0px;">${clientId}</p></span>`);
                         }
                     }
@@ -1638,7 +1702,7 @@ document.addEventListener('DOMContentLoaded', function() {
     /**
      * 处理系统流式消息
      */
-    function handleSystemStream(content) {
+    function handleSystemMessageStream(content) {
         if (!currentStreamId) {
             // 创建新的流式消息
             currentStreamContainer = addSystemMessage(content);
@@ -2577,9 +2641,82 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    function toggleMediaFrameAndPositionDH() {
+        const mediaPosition = toggleMediaFrame(techMediaPositionMode);
+        // 数字人随媒体框位置变化，
+        if (mediaPosition === 1) {
+            // 数字人左上角
+            // const precisionPosition = positionModeElement(els.canvas, dhOffset, dhOffsetElements, 'right-bottom', 0, 0, 0.1);
+            // dhPreviousSizeAndPosition = {
+            //     previousWidth: precisionPosition.width,
+            //     previousHeight: precisionPosition.height,
+            //     previousLeft: precisionPosition.previousLeft,
+            //     previousTop: precisionPosition.previousTop,
+            // }
+            if (window.innerWidth < 768) {
+                dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'center-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+            } else {
+                dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'right-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+            }
+            // 将toggleMediaFrame的文本改为关闭媒体框
+            els.toggleMediaFrame.textContent = '关闭媒体框';
+        } else if (mediaPosition === 2) {
+            // 数字人右上角
+            // const precisionPosition = positionModeElement(els.canvas, dhOffset, dhOffsetElements, 'left-bottom', 0, 0, 0.1);
+            // dhPreviousSizeAndPosition = {
+            //     previousWidth: precisionPosition.width,
+            //     previousHeight: precisionPosition.height,
+            //     previousLeft: precisionPosition.previousLeft,
+            //     previousTop: precisionPosition.previousTop,
+            // }
+            if (window.innerWidth < 768) {
+                dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'center-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+            } else {
+                dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'left-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+            }
+            // 将toggleMediaFrame的文本改为关闭媒体框
+            els.toggleMediaFrame.textContent = '关闭媒体框';
+        } else if (mediaPosition === 3) {
+            // 数字人顶部
+            if (window.innerWidth >= 768) {
+                // 随机左下或右下
+                const random = Math.random();
+                if (random < 0.5) {
+                    dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'left-bottom', dhOffset, dhSize, dhOffsetElements, 0, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height, 0);
+                } else {
+                    dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'right-bottom', dhOffset, dhSize, dhOffsetElements, 0, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+                } 
+            } else {
+                dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'center-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+            }
+            // 将toggleMediaFrame的文本改为关闭媒体框
+            els.toggleMediaFrame.textContent = '关闭媒体框';
+        } else if (mediaPosition === 4) {
+            // 数字人中部
+            if (window.innerWidth >= 768) {
+                // 随机左下或右下
+                const random = Math.random();
+                if (random < 0.5) {
+                    dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'left-bottom', dhOffset, dhSize, dhOffsetElements, 0, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+                } else {
+                    dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'right-bottom', dhOffset, dhSize, dhOffsetElements, 0, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+                }
+            } else {
+                dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'center', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+            }
+            // 将toggleMediaFrame的文本改为关闭媒体框
+            els.toggleMediaFrame.textContent = '关闭媒体框';
+        } else if (mediaPosition === 0) {
+            // 恢复数字人位置
+            dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, null, dhOffset, dhSize, dhOffsetElements, 0, 0, 0.1, null, dhPreviousSizeAndPosition.previousWidth, dhPreviousSizeAndPosition.previousHeight, dhPreviousSizeAndPosition.previousLeft, dhPreviousSizeAndPosition.previousTop);
+        } 
+        // 将toggleMediaFrame的文本改为打开媒体框
+        els.toggleMediaFrame.textContent = '打开媒体框';
+    }
+
 
     // 供媒体框使用的方法
-    function toggleMediaFrame(positionMode = 5) {
+    function toggleMediaFrame(positionMode = 6) {
 
         if (window.innerWidth < 768) {
             // 将所有的非3和4的转为3，4
@@ -2593,9 +2730,13 @@ document.addEventListener('DOMContentLoaded', function() {
         if (isAnimating) return;
         
         if (frame.classList.contains('active')) {
-            closeMediaFrame();
+            closeClearMeFAndDHReset();
             return 0; // 返回0表示关闭
         } else {
+            
+            if (!techMediaIsClosed) {
+                return;
+            }
             isAnimating = true;
             frame.classList.remove('active');
             frame.offsetHeight; // 强制重排
@@ -2630,7 +2771,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     actualPosition = 4;
                     frame.classList.add('position-center');
                     break;
-                case 5: // 左右交替(默认行为)
+                case 6: // 左右交替(默认行为)
                 default:
                     actualPosition = positionToggle ? 2 : 1;
                     frame.classList.add(positionToggle ? 'position-right' : 'position-left');
@@ -2648,12 +2789,46 @@ document.addEventListener('DOMContentLoaded', function() {
                 isAnimating = false;
                 frame.removeEventListener('transitionend', handler);
             });
-            
+
+            techMediaIsClosed = false;
             return actualPosition; // 返回实际位置：1代表左，2代表右
         }
     }
 
+    function closeClearMeFAndDHReset() {
+        if (techMediaIsClosed) {
+            return;
+        }
+        closeAndClearMediaFrame()
+        // 数字人恢复位置
+        dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, null, dhOffset, dhSize, dhOffsetElements, 0, 0, 0.1, null, dhPreviousSizeAndPosition.previousWidth, dhPreviousSizeAndPosition.previousHeight, dhPreviousSizeAndPosition.previousLeft, dhPreviousSizeAndPosition.previousTop);
+    }
+
+    function closeAndClearMediaFrame() {
+        if (techMediaIsClosed) {
+            return;
+        }
+        // 关闭媒体框
+        closeMediaFrame();
+        // 延迟淡出动画长度再清空媒体框
+        setTimeout(() => {
+            resetUploadZone();
+        }, techMediaPlaySettings.fadeOutTime);
+    }
+
+    function closeMediaFrameAndResetDH() {
+        if (techMediaIsClosed) {
+            return;
+        }
+        closeMediaFrame()
+        // 数字人恢复位置
+        dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, null, dhOffset, dhSize, dhOffsetElements, 0, 0, 0.1, null, dhPreviousSizeAndPosition.previousWidth, dhPreviousSizeAndPosition.previousHeight, dhPreviousSizeAndPosition.previousLeft, dhPreviousSizeAndPosition.previousTop);
+    }
+
     function closeMediaFrame() {
+        if (techMediaIsClosed) {
+            return;
+        }
         const frame = els.mediaFrame;
         
         if (isAnimating) return;
@@ -2671,7 +2846,11 @@ document.addEventListener('DOMContentLoaded', function() {
             isAnimating = false;
             frame.removeEventListener('transitionend', handler);
         });
+
+        techMediaIsClosed = true;
     }
+
+    
 
     function applyAnimation(animationType) {
         const frame = els.mediaFrame;
@@ -2719,47 +2898,116 @@ document.addEventListener('DOMContentLoaded', function() {
         const file = event.target.files[0];
         console.log('选择的文件:', file); 
         if (file) {
-            displayMedia(file);
+            // 标记为手动上传的媒体
+            displayAndPlayMedia(file, true);
         } else {
             console.log('没有选择文件，或者 event.target.files 为空。');
         }
     }
 
-    function displayMedia(file) {
+
+    function displayAndPlayMedia(fileSrc, isManualUpload = false) {
         const mediaContent = els.mediaContent;
-        const fileType = file.type.split('/')[0];
+        const fileType = fileSrc.type.split('/')[0];
 
         if (fileType === 'image') {
-            displayImage(file, mediaContent);
+            displayImage(fileSrc, mediaContent, isManualUpload);
         } else if (fileType === 'video') {
-            displayVideo(file, mediaContent);
+            displayAndPlayVideo(fileSrc, mediaContent, isManualUpload);
         } else if (fileType === 'audio') {
-            displayAudio(file, mediaContent);
+            // 查找其下的audio标签
+            displayAndPlayAudio(fileSrc, mediaContent, isManualUpload);
         }
     }
 
-    function displayImage(file, container) {
+    function displayMedia(fileSrc, isManualUpload = false) {
+        const mediaContent = els.mediaContent;
+        const fileType = fileSrc.type.split('/')[0];
+
+        if (fileType === 'image') {
+            displayImage(fileSrc, mediaContent, isManualUpload);
+        } else if (fileType === 'video') {
+            displayVideo(fileSrc, mediaContent, isManualUpload);
+        } else if (fileType === 'audio') {
+            displayAudio(fileSrc, mediaContent, isManualUpload);
+        }
+    }
+
+    function displayImage(imageSrc, container, isManualUpload = false) {
         const img = document.createElement('img');
         img.className = 'media-item fill';
-        img.src = URL.createObjectURL(file);
-        img.onload = () => {
-            URL.revokeObjectURL(img.src);
-            const ratio = img.naturalWidth / img.naturalHeight;
-            if (Math.abs(ratio - 16/9) > 0.1) {
-                img.classList.remove('fill');
-            }
-        };
+        
+        // 智能判断参数类型
+        if (typeof imageSrc === 'string') {
+            // 如果是URL字符串，直接设置src
+            img.src = imageSrc;
+            // 对于URL，不需要在加载后释放资源
+        } else if (imageSrc instanceof File || imageSrc instanceof Blob) {
+            // 如果是File或Blob对象，使用createObjectURL
+            img.src = URL.createObjectURL(imageSrc);
+            // 加载后释放对象URL
+            img.onload = () => {
+                URL.revokeObjectURL(img.src);
+                const ratio = img.naturalWidth / img.naturalHeight;
+                if (Math.abs(ratio - 16/9) > 0.1) {
+                    img.classList.remove('fill');
+                }
+            };
+        } else {
+            console.error('不支持的图片源类型', imageSrc);
+            return;
+        }
+        
+        // 为URL字符串也添加宽高比例检查
+        if (typeof imageSrc === 'string') {
+            img.onload = () => {
+                const ratio = img.naturalWidth / img.naturalHeight;
+                if (Math.abs(ratio - 16/9) > 0.1) {
+                    img.classList.remove('fill');
+                }
+            };
+        }
         
         container.innerHTML = '';
         container.appendChild(img);
+        
+        // 判断是否启用自动关闭
+        // 如果是手动上传且配置为不自动关闭手动上传内容，则不添加自动关闭
+        if (techMediaPlaySettings.autoCloseEnabled && 
+            !(isManualUpload && techMediaPlaySettings.autoCloseOnManualUpload === false)) {
+            // 为图片添加定时关闭
+            setTimeout(() => {
+                if (techMediaPlaySettings.autoCloseOnUpload) {
+                    closeClearMeFAndDHReset();
+                } else {
+                    closeMediaFrameAndResetDH();
+                }
+            }, techMediaPlaySettings.imageDisplayTime);
+        }
     }
 
-    function displayVideo(file, container) {
+    function displayAndPlayVideo(videoSrc, container, isManualUpload = false) {
+        displayVideo(videoSrc, container, isManualUpload, true);
+    }
+
+    function displayVideo(videoSrc, container, isManualUpload = false, isAutoPlay = false) {
         const video = document.createElement('video');
         video.className = 'media-item fill';
-        video.src = URL.createObjectURL(file);
+        
+        // 智能判断参数类型
+        if (typeof videoSrc === 'string') {
+            // 如果是字符串（URL），直接赋值
+            video.src = videoSrc;
+        } else if (videoSrc instanceof File || videoSrc instanceof Blob) {
+            // 如果是File或Blob对象，使用createObjectURL
+            video.src = URL.createObjectURL(videoSrc);
+        } else {
+            console.error('不支持的视频源类型', videoSrc);
+            return;
+        }
+        
         video.controls = true;
-        video.autoplay = false;
+        video.autoplay = isAutoPlay;
         
         video.onloadedmetadata = () => {
             const ratio = video.videoWidth / video.videoHeight;
@@ -2768,23 +3016,85 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         };
         
+        if (techMediaPlaySettings.autoCloseEnabled && 
+            !(isManualUpload && techMediaPlaySettings.autoCloseOnManualUpload === false)) {
+            video.onended = function() {
+                // 使用延迟让用户有时间看到播放完成
+                // setTimeout(() => {
+                    if (techMediaPlaySettings.autoCloseOnUpload) {
+                        closeClearMeFAndDHReset();
+                    } else {
+                        closeMediaFrameAndResetDH();
+                    }
+                // }, techMediaPlaySettings.fadeOutTime);
+            };
+        } 
+        
         container.innerHTML = '';
         container.appendChild(video);
+        return video;
     }
 
-    function displayAudio(file, container) {
-        const audioPlayer = createAudioPlayer(file);
+    function displayAndPlayAudio(url, container, isManualUpload = false) {
+        
+        displayAudio(url, container, isManualUpload);
+        const playButton = container.querySelector('.play-button');
+
+        // 直接播放
+        playButton.click();
+    }
+
+    function displayAudio(file, container, isManualUpload = false) {
+        const audioPlayerDom = createAudioPlayer(file);
         container.innerHTML = '';
-        container.appendChild(audioPlayer);
+        container.appendChild(audioPlayerDom.playerDiv);
+        
+        // 如果启用了自动关闭且不是手动上传（或配置允许自动关闭手动上传）
+        if (techMediaPlaySettings.autoCloseEnabled && 
+            !(isManualUpload && techMediaPlaySettings.autoCloseOnManualUpload === false)) {
+            const audio = audioPlayerDom.audio;
+            if (audio) {
+                audio.onended = function() {
+                    // 使用延迟让用户有时间看到播放完成
+                    // setTimeout(() => {
+                        if (techMediaPlaySettings.autoCloseOnUpload) {
+                            closeClearMeFAndDHReset();
+                        } else {
+                            closeMediaFrameAndResetDH();
+                        }
+                    // }, techMediaPlaySettings.fadeOutTime);
+                };
+            }
+        }
+        
+        return audioPlayerDom;
     }
 
-    function createAudioPlayer(file) {
+    function createAudioPlayer(audioSrc) {
         const playerDiv = document.createElement('div');
         playerDiv.className = 'audio-player';
         
         // 创建音频元素
         const audio = document.createElement('audio');
-        audio.src = URL.createObjectURL(file);
+        
+        // 智能判断参数类型
+        let fileName = '';
+        
+        if (typeof audioSrc === 'string') {
+            // 如果是字符串（URL），直接赋值
+            audio.src = audioSrc;
+            // 从URL提取文件名
+            fileName = audioSrc.split('/').pop().split('?')[0];
+        } else if (audioSrc instanceof File || audioSrc instanceof Blob) {
+            // 如果是File或Blob对象，使用createObjectURL
+            audio.src = URL.createObjectURL(audioSrc);
+            // 获取文件名
+            fileName = audioSrc.name || '未知文件';
+        } else {
+            console.error('不支持的参数类型', audioSrc);
+            return null;
+        }
+        
         audio.preload = 'metadata'; // 预加载元数据
         currentAudio = audio;
 
@@ -2806,10 +3116,12 @@ document.addEventListener('DOMContentLoaded', function() {
         
         const audioInfo = document.createElement('div');
         audioInfo.className = 'audio-info';
-        // file.name 应该去除后缀
-        const fileName = file.name.split('.').slice(0, -1).join('.');
+        
+        // 处理文件名（移除扩展名）
+        const displayName = fileName.split('.').slice(0, -1).join('.') || fileName;
+        
         audioInfo.innerHTML = `
-            <div class="audio-title">${fileName}</div>
+            <div class="audio-title">${displayName}</div>
             <div class="audio-duration">00:00 / 00:00</div>
         `;
 
@@ -2848,6 +3160,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // 存储需要的DOM元素引用
         const audioPlayer = {
+            playerDiv,
             audio,
             playButton,
             progressContainer,
@@ -2865,13 +3178,13 @@ document.addEventListener('DOMContentLoaded', function() {
         // 加载音频
         audio.load();
 
-        return playerDiv;
+        return audioPlayer;
     }
 
     function setupAudioPlayerEvents(player) {
         let isDragging = false;
 
-        player.playButton.addEventListener('click', () => togglePlay(player));
+        player.playButton.addEventListener('click', () => togglePlayAudio(player));
         
         // 进度条拖动事件
         player.progressHandle.addEventListener('mousedown', (e) => {
@@ -2977,15 +3290,18 @@ document.addEventListener('DOMContentLoaded', function() {
         player.audio.currentTime = percent * player.audio.duration;
     }
     
-    function togglePlay(player) {
+    function togglePlayAudio(player) {
         if (isMediaPlaying) {
+            console.log('暂停播放');
             player.audio.pause();
             isMediaPlaying = false;
             player.playButton.innerHTML = '<div class="play-icon"></div>';
             stopVisualization(player);
         } else {
+            console.log('开始播放');
             player.audio.play()
                 .then(() => {
+                    console.log('播放成功');
                     isMediaPlaying = true;
                     player.playButton.innerHTML = '<div class="pause-icon"></div>';
                     startVisualization(player);
@@ -3037,8 +3353,108 @@ document.addEventListener('DOMContentLoaded', function() {
     function removeMediaFile(clearEvent) {
         // 清空媒体内容
         els.mediaContent.innerHTML = '';
+        // 重置文件输入元素的值
+        if (els.fileInput) {
+            els.fileInput.value = '';
+        }
         clearEvent();
     }
+
+    // 添加uploadZone事件
+    function addEventUploadZone() {
+        // 拖拽事件
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            els.uploadZone.addEventListener(eventName, preventDefaults, false);
+        });
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            els.uploadZone.addEventListener(eventName, () => {
+                if (els.uploadZone) els.uploadZone.classList.add('dragover');
+            }, false);
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            els.uploadZone.addEventListener(eventName, () => {
+                if (els.uploadZone) els.uploadZone.classList.remove('dragover');
+            }, false);
+        });
+
+        // 拖放处理
+        els.uploadZone.addEventListener('drop', (e) => {
+            console.log('在上传区域触发了拖放事件。事件对象:', e); 
+            const dt = e.dataTransfer;
+            if (dt) {
+                const files = dt.files;
+                console.log('拖放的文件:', files); 
+                if (files && files.length > 0) {
+                    displayAndPlayMedia(files[0], true);
+                } else {
+                    console.log('没有文件被拖放，或者 dt.files 为空。');
+                }
+            } else {
+                 console.log('拖放事件中的 e.dataTransfer 为空。');
+            }
+        });
+
+        // 点击上传区域触发文件输入框
+        els.uploadZone.addEventListener('click', () => {
+            console.log('点击上传区域，创建文件选择器');
+            
+            // 触发文件选择
+            console.log(els.fileInput)
+            els.fileInput.click();
+        });
+
+    }
+    
+    // 确保 preventDefaults 只定义一次
+    // 这个函数用于阻止拖拽事件的默认行为
+    function preventDefaults(e) {
+        e.preventDefault();
+        e.stopPropagation();
+    }
+
+    // 重新初始化uploadZone
+    function resetUploadZone() {
+        const clearEvent = () => {
+            // 如果当前有音频在播放，停止它
+            if (currentAudio) {
+                currentAudio.pause();
+                currentAudio = null;
+                isMediaPlaying = false;
+                
+                // 如果有可视化动画在运行，停止它
+                if (animationFrame) {
+                    cancelAnimationFrame(animationFrame);
+                    animationFrame = null;
+                }
+            }
+        };
+        
+        // 调用removeMediaFile函数，传入清理事件函数
+        removeMediaFile(clearEvent);
+        
+        // 显示上传区域
+        const uploadZone = document.createElement('div');
+        uploadZone.className = 'upload-zone';
+        uploadZone.innerHTML = `
+            <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17,8 12,3 7,8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+            <div class="upload-text">拖拽文件到此处或点击上传</div>
+            <div class="upload-hint">支持图片、视频和音频文件</div>
+        `;
+
+        els.uploadZone = uploadZone;
+        
+        // 重新添加上传区域的点击事件
+        addEventUploadZone();
+        
+        els.mediaContent.appendChild(uploadZone);
+    }
+
     //#endregion
 
     // 数字人基础板块初始化方法
@@ -3797,12 +4213,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // 媒体框
 
-        // 确保 preventDefaults 只定义一次
-        // 这个函数用于阻止拖拽事件的默认行为
-        function preventDefaults(e) {
-            e.preventDefault();
-            e.stopPropagation();
-        }
 
         // --- 文件点击上传相关 ---
         // 检查 els.fileInput 是否存在，并且之前没有绑定过 'change' 事件监听器
@@ -3815,66 +4225,17 @@ document.addEventListener('DOMContentLoaded', function() {
         // --- 媒体框基本控制 ---
         if (els.toggleMediaFrame && !els.toggleMediaFrame._clickEventListenerAttached) {
             els.toggleMediaFrame.addEventListener('click', () => {
-                const mediaPosition = toggleMediaFrame(techMediaPositionMode);
-                // 数字人随媒体框位置变化，
-                if (mediaPosition === 1) {
-                    // 数字人左上角
-                    // const precisionPosition = positionModeElement(els.canvas, dhOffset, dhOffsetElements, 'right-bottom', 0, 0, 0.1);
-                    // dhPreviousSizeAndPosition = {
-                    //     previousWidth: precisionPosition.width,
-                    //     previousHeight: precisionPosition.height,
-                    //     previousLeft: precisionPosition.previousLeft,
-                    //     previousTop: precisionPosition.previousTop,
-                    // }
-                    if (window.innerWidth < 768) {
-                        dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'center-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height, dhMarginXForTechMedia);
-                    } else {
-                        dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'right-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height, dhMarginXForTechMedia);
-                    }
-                    // 将toggleMediaFrame的文本改为关闭媒体框
-                    els.toggleMediaFrame.textContent = '关闭媒体框';
-                } else if (mediaPosition === 2) {
-                    // 数字人右上角
-                    // const precisionPosition = positionModeElement(els.canvas, dhOffset, dhOffsetElements, 'left-bottom', 0, 0, 0.1);
-                    // dhPreviousSizeAndPosition = {
-                    //     previousWidth: precisionPosition.width,
-                    //     previousHeight: precisionPosition.height,
-                    //     previousLeft: precisionPosition.previousLeft,
-                    //     previousTop: precisionPosition.previousTop,
-                    // }
-                    if (window.innerWidth < 768) {
-                        dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'center-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height, dhMarginXForTechMedia);
-                    } else {
-                        dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'left-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height, dhMarginXForTechMedia);
-                    }
-                    // 将toggleMediaFrame的文本改为关闭媒体框
-                    els.toggleMediaFrame.textContent = '关闭媒体框';
-                } else if (mediaPosition === 3) {
-                    // 数字人顶部
-                    dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'center-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height, dhMarginXForTechMedia);
-                    // 将toggleMediaFrame的文本改为关闭媒体框
-                    els.toggleMediaFrame.textContent = '关闭媒体框';
-                } else if (mediaPosition === 4) {
-                    // 数字人中部
-                    dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'center', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height, dhMarginXForTechMedia);
-                    // 将toggleMediaFrame的文本改为关闭媒体框
-                    els.toggleMediaFrame.textContent = '关闭媒体框';
-                } else if (mediaPosition === 0) {
-                    // 恢复数字人位置
-                    dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, null, dhOffset, dhSize, dhOffsetElements, 0, 0, 0.1, null, dhPreviousSizeAndPosition.previousWidth, dhPreviousSizeAndPosition.previousHeight, dhPreviousSizeAndPosition.previousLeft, dhPreviousSizeAndPosition.previousTop);
-                } 
-                // 将toggleMediaFrame的文本改为打开媒体框
-                els.toggleMediaFrame.textContent = '打开媒体框';
+                toggleMediaFrameAndPositionDH();
             });
             els.toggleMediaFrame._clickEventListenerAttached = true;
         }
 
         if (els.mediaFrameCloseButton && !els.mediaFrameCloseButton._clickEventListenerAttached) {
             els.mediaFrameCloseButton.addEventListener('click', () => {
-                closeMediaFrame();
+                closeClearMeFAndDHReset();
+
                 els.toggleMediaFrame.textContent = '打开媒体框';
-                // 恢复数字人位置
-                dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, null, dhOffset, dhSize, dhOffsetElements, 0, 0, 0.1, null, dhPreviousSizeAndPosition.previousWidth, dhPreviousSizeAndPosition.previousHeight, dhPreviousSizeAndPosition.previousLeft, dhPreviousSizeAndPosition.previousTop);
+                
             });
             els.mediaFrameCloseButton._clickEventListenerAttached = true;
         }
@@ -3883,78 +4244,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (els.mediaRemoveButton && !els.mediaRemoveButton._clickEventListenerAttached) {
             els.mediaRemoveButton.addEventListener('click', () => {
                 // 创建一个清理事件的函数，用于处理音频播放器等需要特殊清理的情况
-                const clearEvent = () => {
-                    // 如果当前有音频在播放，停止它
-                    if (currentAudio) {
-                        currentAudio.pause();
-                        currentAudio = null;
-                        isMediaPlaying = false;
-                        
-                        // 如果有可视化动画在运行，停止它
-                        if (animationFrame) {
-                            cancelAnimationFrame(animationFrame);
-                            animationFrame = null;
-                        }
-                    }
-                };
-                
-                // 调用removeMediaFile函数，传入清理事件函数
-                removeMediaFile(clearEvent);
-                
-                // 显示上传区域
-                const uploadZone = document.createElement('div');
-                uploadZone.className = 'upload-zone';
-                uploadZone.innerHTML = `
-                    <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                        <polyline points="17,8 12,3 7,8"/>
-                        <line x1="12" y1="3" x2="12" y2="15"/>
-                    </svg>
-                    <div class="upload-text">拖拽文件到此处或点击上传</div>
-                    <div class="upload-hint">支持图片、视频和音频文件</div>
-                `;
-                
-                // 重新添加上传区域的点击事件
-                uploadZone.addEventListener('click', () => {
-                    console.log('点击上传区域，触发文件选择');
-                    els.fileInput.click();
-                });
-                
-                // 添加拖拽事件
-                ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
-                    uploadZone.addEventListener(eventName, preventDefaults, false);
-                });
-                
-                ['dragenter', 'dragover'].forEach(eventName => {
-                    uploadZone.addEventListener(eventName, () => {
-                        uploadZone.classList.add('dragover');
-                    }, false);
-                });
-                
-                ['dragleave', 'drop'].forEach(eventName => {
-                    uploadZone.addEventListener(eventName, () => {
-                        uploadZone.classList.remove('dragover');
-                    }, false);
-                });
-                
-                // 拖放处理
-                uploadZone.addEventListener('drop', (e) => {
-                    console.log('在上传区域触发了拖放事件。事件对象:', e); 
-                    const dt = e.dataTransfer;
-                    if (dt) {
-                        const files = dt.files;
-                        console.log('拖放的文件:', files); 
-                        if (files && files.length > 0) {
-                            displayMedia(files[0]);
-                        } else {
-                            console.log('没有文件被拖放，或者 dt.files 为空。');
-                        }
-                    } else {
-                        console.log('拖放事件中的 e.dataTransfer 为空。');
-                    }
-                });
-                
-                els.mediaContent.appendChild(uploadZone);
+                resetUploadZone();
             });
             els.mediaRemoveButton._clickEventListenerAttached = true;
         }
@@ -3977,65 +4267,8 @@ document.addEventListener('DOMContentLoaded', function() {
         // --- 拖拽区域相关 (包括点击触发文件选择和拖放) ---
         // 检查 els.uploadZone 是否存在，并且之前没有绑定过事件监听器
         if (els.uploadZone && !els.uploadZone._eventListenersAttached) {
-            // 拖拽事件
-            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
-                els.uploadZone.addEventListener(eventName, preventDefaults, false);
-            });
-
-            ['dragenter', 'dragover'].forEach(eventName => {
-                els.uploadZone.addEventListener(eventName, () => {
-                    if (els.uploadZone) els.uploadZone.classList.add('dragover');
-                }, false);
-            });
-
-            ['dragleave', 'drop'].forEach(eventName => {
-                els.uploadZone.addEventListener(eventName, () => {
-                    if (els.uploadZone) els.uploadZone.classList.remove('dragover');
-                }, false);
-            });
-
-            // 拖放处理
-            els.uploadZone.addEventListener('drop', (e) => {
-                console.log('在上传区域触发了拖放事件。事件对象:', e); 
-                const dt = e.dataTransfer;
-                if (dt) {
-                    const files = dt.files;
-                    console.log('拖放的文件:', files); 
-                    if (files && files.length > 0) {
-                        displayMedia(files[0]);
-                    } else {
-                        console.log('没有文件被拖放，或者 dt.files 为空。');
-                    }
-                } else {
-                     console.log('拖放事件中的 e.dataTransfer 为空。');
-                }
-            });
-
-            // 点击上传区域触发文件输入框
-            els.uploadZone.addEventListener('click', () => {
-                console.log('点击上传区域，创建文件选择器');
-                
-                // 创建临时文件输入元素
-                // const fileInput = document.createElement('input');
-                // fileInput.type = 'file';
-                // fileInput.accept = 'image/*,video/*,audio/*';
-                
-                // 添加 change 事件监听器
-                // fileInput.addEventListener('change', (event) => {
-                //     console.log('文件选择事件触发');
-                //     const file = event.target.files[0];
-                //     if (file) {
-                //         console.log('选择的文件:', file);
-                //         displayMedia(file);
-                //     }
-                //     // 清理临时创建的元素
-                //     fileInput.remove();
-                // }, { once: true }); // 使用 once: true 确保监听器只触发一次
-                
-                // 触发文件选择
-                console.log(els.fileInput)
-                els.fileInput.click();
-            });
+            
+            addEventUploadZone();
 
             els.uploadZone._eventListenersAttached = true; // 标记已绑定事件
             console.log("上传区域的事件监听器已附加到 els.uploadZone。");
@@ -4048,7 +4281,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (e.key === 'Escape') {
                     // 确保只在媒体框相关的元素存在时才调用 closeMediaFrame
                     if (els.mediaFrame && els.mediaFrame.classList.contains('active')) {
-                         closeMediaFrame();
+                        closeClearMeFAndDHReset();
                     }
                 }
             });

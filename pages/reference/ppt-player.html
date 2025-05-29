@@ -218,6 +218,7 @@
                 <button class="btn load-btn" id="loadButton">加载文档</button>
             </div>
             <a href="https://www.kdocs.cn/latest" target="_blank" class="btn btn-secondary">打开WPS云文档</a>
+            <button class="btn btn-secondary" id="openAudienceWindow">打开观众窗口</button>
         </div>
         <div id="errorMessage" class="error-message">请输入有效的WPS文档链接 (必须以https://kdocs.cn/l/开头)</div>
     </div>
@@ -245,6 +246,38 @@
                 frameborder="0" 
                 name="kdocsFrame"
                 id="kdocsFrame"
+                scrolling="auto"
+                width="900"
+                height="100%"
+                allowfullscreen>
+            </iframe>
+        </div>
+    </div>
+    
+    <!-- 新增观众窗口容器 -->
+    <div class="container-wrapper" id="audienceWindowWrapper" style="display: none; margin-top: 20px;">
+        <div class="content" id="audienceContainer">
+            <!-- 添加标题栏作为拖动把手 -->
+            <div class="content-header" id="audienceHeader">
+                <div class="content-header-title">演示文稿观众窗口</div>
+                <div class="content-header-controls">
+                    <button class="content-header-button" id="audienceMinMaxButton" title="最小化/最大化">□</button>
+                    <button class="content-header-button" id="audienceCloseButton" title="关闭">×</button>
+                </div>
+            </div>
+            
+            <!-- 加载中指示器 -->
+            <div id="audienceLoading" class="loading">
+                <div class="spinner"></div>
+                <p>正在加载观众窗口，请稍候...</p>
+            </div>
+            
+            <iframe 
+                src="" 
+                class="iframe-container" 
+                frameborder="0" 
+                name="audienceFrame"
+                id="audienceFrame"
                 scrolling="auto"
                 width="900"
                 height="100%"
@@ -286,6 +319,16 @@
         let dragStartY = 0;
         let elementStartX = 0;
         let elementStartY = 0;
+        
+        // 观众窗口相关元素
+        const openAudienceWindowBtn = document.getElementById('openAudienceWindow');
+        const audienceWindowWrapper = document.getElementById('audienceWindowWrapper');
+        const audienceContainer = document.getElementById('audienceContainer');
+        const audienceHeader = document.getElementById('audienceHeader');
+        const audienceMinMaxButton = document.getElementById('audienceMinMaxButton');
+        const audienceCloseButton = document.getElementById('audienceCloseButton');
+        const audienceLoading = document.getElementById('audienceLoading');
+        const audienceFrame = document.getElementById('audienceFrame');
         
         // 初始化拖动功能
         function initDraggable() {
@@ -870,6 +913,127 @@
         
         // 初始调整content尺寸
         adjustContentToIframe();
+
+        // 打开观众窗口按钮点击事件
+        openAudienceWindowBtn.addEventListener('click', function() {
+            // 显示观众窗口容器
+            audienceWindowWrapper.style.display = 'flex';
+            
+            // 获取当前文档URL
+            let currentUrl = kdocsFrame.src;
+            
+            // 确保URL不包含isRemarksWin参数
+            if (currentUrl.includes('?isRemarksWin')) {
+                currentUrl = currentUrl.replace('?isRemarksWin', '');
+            }
+            
+            // 添加isRemarksWin参数
+            let audienceUrl = currentUrl + (currentUrl.includes('?') ? '&' : '?') + 'isRemarksWin';
+            
+            // 显示加载指示器
+            audienceLoading.style.display = 'flex';
+            
+            // 设置iframe的src
+            audienceFrame.src = audienceUrl;
+            
+            console.log('打开观众窗口:', audienceUrl);
+        });
+        
+        // 观众窗口关闭按钮事件
+        audienceCloseButton.addEventListener('click', function() {
+            audienceWindowWrapper.style.display = 'none';
+            audienceFrame.src = "";
+        });
+        
+        // 观众窗口最小化/最大化按钮事件
+        let isAudienceWindowMinimized = false;
+        let originalAudienceHeight = '';
+        
+        audienceMinMaxButton.addEventListener('click', function() {
+            if (isAudienceWindowMinimized) {
+                // 恢复窗口
+                audienceContainer.style.height = originalAudienceHeight;
+                audienceFrame.style.display = 'block';
+                audienceMinMaxButton.textContent = '□';
+                audienceMinMaxButton.title = '最小化';
+            } else {
+                // 最小化窗口
+                originalAudienceHeight = audienceContainer.style.height;
+                audienceContainer.style.height = '36px';
+                audienceFrame.style.display = 'none';
+                audienceMinMaxButton.textContent = '□';
+                audienceMinMaxButton.title = '最大化';
+            }
+            isAudienceWindowMinimized = !isAudienceWindowMinimized;
+        });
+        
+        // 观众窗口iframe加载完成事件
+        audienceFrame.addEventListener('load', function() {
+            // 隐藏加载指示器
+            audienceLoading.style.display = 'none';
+        });
+        
+        // 观众窗口拖动功能
+        function initAudienceDraggable() {
+            let isDragging = false;
+            let dragStartX = 0;
+            let dragStartY = 0;
+            let elementStartX = 0;
+            let elementStartY = 0;
+            
+            // 拖动开始
+            function startDrag(e) {
+                if (e.button !== 0) return;
+                
+                isDragging = true;
+                audienceContainer.classList.add('dragging');
+                
+                // 记录起始位置
+                dragStartX = e.clientX;
+                dragStartY = e.clientY;
+                
+                // 获取元素当前位置
+                const rect = audienceContainer.getBoundingClientRect();
+                elementStartX = rect.left;
+                elementStartY = rect.top;
+                
+                e.preventDefault();
+                e.stopPropagation();
+            }
+            
+            // 拖动过程
+            function drag(e) {
+                if (!isDragging) return;
+                
+                // 计算位移
+                const deltaX = e.clientX - dragStartX;
+                const deltaY = e.clientY - dragStartY;
+                
+                // 设置新位置
+                audienceContainer.style.position = 'absolute';
+                audienceContainer.style.left = (elementStartX + deltaX) + 'px';
+                audienceContainer.style.top = (elementStartY + deltaY) + 'px';
+                audienceContainer.style.margin = 0;
+                
+                e.preventDefault();
+                e.stopPropagation();
+            }
+            
+            // 拖动结束
+            function endDrag() {
+                if (!isDragging) return;
+                isDragging = false;
+                audienceContainer.classList.remove('dragging');
+            }
+            
+            // 注册事件监听器
+            audienceHeader.addEventListener('mousedown', startDrag);
+            document.addEventListener('mousemove', drag);
+            document.addEventListener('mouseup', endDrag);
+        }
+        
+        // 初始化观众窗口拖动功能
+        initAudienceDraggable();
 
         // 强力获取焦点的函数
         function forceFocus(element, callback) {
