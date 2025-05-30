@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pinyin-Pro 唤醒词检测 Demo</title>
+    <!-- 
+        1. 下载 pinyin-pro.min.js: 
+           可以从 https://pinyin-pro.cn/pinyin-pro.min.js 下载
+           或者使用 CDN: https://unpkg.com/pinyin-pro/dist/pinyin-pro.min.js
+        2. 将下载好的 pinyin-pro.min.js 文件放到与此 HTML 文件相同的目录，
+           或者修改下面的 src 路径。
+    -->
+    <script src="..\..\vendors\pinyin-pro.min.js"></script>
+    <!-- 如果使用 CDN，则使用下面的 script 标签替换上面的 -->
+    <!-- <script src="https://unpkg.com/pinyin-pro@3.18.5/dist/pinyin-pro.min.js"></script> -->
+    <style>
+        body { font-family: sans-serif; line-height: 1.6; padding: 20px; }
+        .container { max-width: 600px; margin: auto; background: #f9f9f9; padding: 20px; border-radius: 8px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+        label { display: block; margin-bottom: 5px; font-weight: bold; }
+        input[type="text"] { width: calc(100% - 22px); padding: 10px; margin-bottom: 15px; border: 1px solid #ccc; border-radius: 4px; }
+        button { padding: 10px 15px; background-color: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        button:hover { background-color: #0056b3; }
+        #result { margin-top: 20px; padding: 10px; border-radius: 4px; }
+        .success { background-color: #e6ffed; border: 1px solid #b7ebc9; color: #257942; }
+        .failure { background-color: #ffe6e6; border: 1px solid #ffb3b3; color: #c00; }
+        .pinyin-details { font-size: 0.9em; color: #555; margin-top:10px; word-break: break-all;}
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>Pinyin-Pro 唤醒词拼音检测</h1>
+<div>
+    <label for="asrInput">语音识别结果 (ASR Output):</label>
+    <input type="text" id="asrInput" value="你好，小志">
+</div>
+
+<div>
+    <label for="wakeWordInput">预设唤醒词 (Wake Word):</label>
+    <input type="text" id="wakeWordInput" value="小智">
+</div>
+
+<button onclick="checkWakeWord()">检测是否包含唤醒词拼音</button>
+
+<div id="result"></div>
+<div id="pinyinDetails" class="pinyin-details"></div>
+使用代码 谨慎使用 。
+</div>
+<script>
+    // pinyin-pro.min.js 会在全局暴露一个 pinyinPro 对象
+    // 我们可以从中解构出 pinyin 函数
+    const { pinyin } = pinyinPro; 
+
+    function getPinyinString(text) {
+        // 获取拼音，选项:
+        // toneType: 'none' - 不要声调
+        // type: 'string' - 返回字符串形式，默认以空格分隔每个字的拼音
+        // nonZh: 'removed' - 移除所有非中文字符 (比如逗号、空格等)
+        // multiple: false - 对于多音字，只返回第一个读音
+        const pinyinArray = pinyin(text, { toneType: 'none', type: 'array', nonZh: 'removed', multiple: false });
+        return pinyinArray.join(''); // 将拼音数组连接成无空格的字符串，例如 "xiaozhi"
+    }
+
+    function checkWakeWord() {
+        const asrText = document.getElementById('asrInput').value;
+        const wakeWordText = document.getElementById('wakeWordInput').value;
+        const resultDiv = document.getElementById('result');
+        const pinyinDetailsDiv = document.getElementById('pinyinDetails');
+
+        if (!asrText || !wakeWordText) {
+            resultDiv.textContent = "请输入语音识别结果和唤醒词。";
+            resultDiv.className = "failure";
+            pinyinDetailsDiv.innerHTML = "";
+            return;
+        }
+
+        const asrPinyin = getPinyinString(asrText);
+        const wakeWordPinyin = getPinyinString(wakeWordText);
+
+        let detailsHtml = `语音识别结果 "${asrText}" 的拼音 (无声调，连接): <strong>${asrPinyin}</strong><br>`;
+        detailsHtml += `预设唤醒词 "${wakeWordText}" 的拼音 (无声调，连接): <strong>${wakeWordPinyin}</strong>`;
+        pinyinDetailsDiv.innerHTML = detailsHtml;
+
+        if (wakeWordPinyin && asrPinyin.includes(wakeWordPinyin)) {
+            resultDiv.textContent = `匹配成功！语音识别结果中包含与唤醒词 "${wakeWordText}" 相同的拼音。`;
+            resultDiv.className = "success";
+        } else if (!wakeWordPinyin) {
+            resultDiv.textContent = `唤醒词 "${wakeWordText}" 无法转换为有效拼音，请检查唤醒词是否包含汉字。`;
+            resultDiv.className = "failure";
+        }
+        else {
+            resultDiv.textContent = `匹配失败。语音识别结果中未找到与唤醒词 "${wakeWordText}" 相同的拼音。`;
+            resultDiv.className = "failure";
+        }
+    }
+
+    // 页面加载时可以默认执行一次，方便演示
+    window.onload = function() {
+        // 确保 pinyinPro 已加载
+        if (typeof pinyinPro !== 'undefined' && pinyinPro.pinyin) {
+            checkWakeWord();
+        } else {
+            console.error("pinyin-pro.min.js 未能正确加载或 pinyinPro 对象不可用。");
+            document.getElementById('result').textContent = "错误：pinyin-pro 库未能加载。请检查 script 标签和文件路径。";
+            document.getElementById('result').className = "failure";
+        }
+    };
+</script>
+</body>
+</html>

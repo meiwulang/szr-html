@@ -80,7 +80,6 @@ Recorder.prototype.wav=function(res,True,False){
 			};
 		};
 		
-		
 		True(new Blob([data.buffer],{type:"audio/wav"}));
 	}
 })();

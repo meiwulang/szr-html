@@ -82,175 +82,6 @@ window.resumeASRRecording = function() {
     }
 };
 
-// 暴露给外部调用的方法集合
-window.ASRBridge = {
-    // 初始化ASR服务和建立WebSocket连接
-    init: function(sessionId, serverUrl) {
-        console.log(`初始化ASR服务: sessionId=${sessionId}`);
-        
-        // 存储sessionId
-        currentSessionId = sessionId;
-        
-        // 如果提供了服务器URL，则设置
-        if (serverUrl) {
-            document.getElementById('wssip').value = serverUrl;
-        }
-        
-        return { 
-            success: true, 
-            message: '初始化成功', 
-            sessionId: currentSessionId 
-        };
-    },
-    
-    // 开始录音识别
-    start: function() {
-        console.log('外部调用: 开始语音识别');
-        if (!currentSessionId) {
-            return { success: false, message: '未初始化SessionID' };
-        }
-        
-        start();
-        return { success: true, message: '开始识别' };
-    },
-    
-    // 停止录音识别
-    stop: function() {
-        console.log('外部调用: 停止语音识别');
-        clear();
-        return { success: true, message: '停止识别' };
-    },
-    
-    // 暂停录音
-    pause: function() {
-        window.pauseASRRecording();
-        return { success: true, message: '暂停识别' };
-    },
-    
-    // 恢复录音
-    resume: function() {
-        window.resumeASRRecording();
-        return { success: true, message: '恢复识别' };
-    },
-    
-    // 获取当前SessionID
-    getSessionId: function() {
-        return currentSessionId;
-    },
-    
-    // 获取当前识别结果
-    getResult: function() {
-        const resultArea = document.getElementById('varArea');
-        return resultArea ? resultArea.value : '';
-    },
-    
-    // 设置热词
-    setHotwords: function(hotwords) {
-        if (typeof hotwords === 'string') {
-            document.getElementById('varHot').value = hotwords;
-            return { success: true, message: '设置热词成功' };
-        }
-        return { success: false, message: '热词格式错误' };
-    },
-    
-    // 清空识别结果
-    clearResult: function() {
-        document.getElementById('varArea').value = '';
-        return { success: true, message: '清空结果成功' };
-    }
-};
-
-// 添加消息监听器，处理来自父窗口的控制命令
-window.addEventListener('message', function(event) {
-    // 可以根据需要验证消息来源
-    // if (event.origin !== expectedOrigin) return;
-    
-    const data = event.data;
-    
-    if (!data || typeof data !== 'object') return;
-    
-    // 处理ASR控制命令
-    if (data.type === 'asr_control') {
-        console.log("收到控制命令:", data.action);
-        
-        let response = { type: 'asr_response', success: false, message: '未知命令' };
-        
-        switch (data.action) {
-            case 'init':
-                response = { 
-                    type: 'asr_response', 
-                    action: 'init',
-                    result: window.ASRBridge.init(data.sessionId, data.serverUrl)
-                };
-                break;
-                
-            case 'start':
-                response = { 
-                    type: 'asr_response', 
-                    action: 'start',
-                    result: window.ASRBridge.start()
-                };
-                break;
-                
-            case 'stop':
-                response = { 
-                    type: 'asr_response', 
-                    action: 'stop',
-                    result: window.ASRBridge.stop()
-                };
-                break;
-                
-            case 'pause':
-                response = { 
-                    type: 'asr_response', 
-                    action: 'pause',
-                    result: window.ASRBridge.pause()
-                };
-                break;
-                
-            case 'resume':
-                response = { 
-                    type: 'asr_response', 
-                    action: 'resume',
-                    result: window.ASRBridge.resume()
-                };
-                break;
-                
-            case 'get_result':
-                response = { 
-                    type: 'asr_response', 
-                    action: 'get_result',
-                    result: { 
-                        success: true, 
-                        text: window.ASRBridge.getResult() 
-                    }
-                };
-                break;
-                
-            case 'clear_result':
-                response = { 
-                    type: 'asr_response', 
-                    action: 'clear_result',
-                    result: window.ASRBridge.clearResult()
-                };
-                break;
-                
-            case 'set_hotwords':
-                response = { 
-                    type: 'asr_response', 
-                    action: 'set_hotwords',
-                    result: window.ASRBridge.setHotwords(data.hotwords)
-                };
-                break;
-        }
-        
-        // 发送响应给父窗口
-        if (event.source) {
-            event.source.postMessage(response, '*');
-        }
-    }
-});
-
 // 当识别结果更新时发送给父窗口
 function notifyResultUpdate(result) {
     if (window.parent && window.parent !== window) {
@@ -629,8 +460,7 @@ var totalsend = 0;
 // now_ipaddress=now_ipaddress.replace(localport,"10095");
 // document.getElementById('wssip').value=now_ipaddress;
 
-function addresschange()
-{   
+function addresschange() {   
     // 确保wsslink已经定义
     if (!wsslink) {
         wsslink = document.getElementById('wsslink');
@@ -751,16 +581,14 @@ function setupUpfileHandlers() {
     };
 }
 
-function play_file()
-{
-		  var audioblob=new Blob( [ new Uint8Array(file_data_array)] , {type :"audio/wav"});
-		  var audio_record = document.getElementById('audio_record');
-		  audio_record.src =  (window.URL||webkitURL).createObjectURL(audioblob); 
-          audio_record.controls=true;
-		  //audio_record.play();  //not auto play
+function play_file() {
+    var audioblob=new Blob( [ new Uint8Array(file_data_array)] , {type :"audio/wav"});
+    var audio_record = document.getElementById('audio_record');
+    audio_record.src =  (window.URL||webkitURL).createObjectURL(audioblob); 
+    audio_record.controls=true;
+    //audio_record.play();  //not auto play
 }
-function start_file_send()
-{
+function start_file_send() {
 		sampleBuf=new Uint8Array( file_data_array );
  
 		var chunk_size=960; // for asr chunk_size [5, 10, 5]
@@ -784,49 +612,43 @@ function start_file_send()
  
 
 }
- 
-	
-function on_recoder_mode_change()
-{
-            var item = null;
-            var obj = document.getElementsByName("recoder_mode");
-            for (var i = 0; i < obj.length; i++) { //遍历Radio 
-                if (obj[i].checked) {
-                    item = obj[i].value;  
-					break;
-                }
-		    
+function on_recoder_mode_change() {
+    var item = null;
+    var obj = document.getElementsByName("recoder_mode");
+    for (var i = 0; i < obj.length; i++) { //遍历Radio 
+        if (obj[i].checked) {
+            item = obj[i].value;  
+            break;
+        }
+    
 
-           }
-		    if(item=="mic")
-			{
-				document.getElementById("mic_mode_div").style.display = 'block';
-				document.getElementById("rec_mode_div").style.display = 'none';
- 
- 
-		        btnStart.disabled = true;
-		        btnStop.disabled = true;
-		        btnConnect.disabled=false;
-				isfilemode=false;
-			}
-			else
-			{
-				document.getElementById("mic_mode_div").style.display = 'none';
-				document.getElementById("rec_mode_div").style.display = 'block';
- 
-		        btnStart.disabled = true;
-		        btnStop.disabled = true;
-		        btnConnect.disabled=true;
-			    isfilemode=true;
-				info_div.innerHTML='请点击选择文件';
-			    
-	 
-			}
+    }
+    if(item=="mic")
+    {
+        document.getElementById("mic_mode_div").style.display = 'block';
+        document.getElementById("rec_mode_div").style.display = 'none';
+
+
+        btnStart.disabled = true;
+        btnStop.disabled = true;
+        btnConnect.disabled=false;
+        isfilemode=false;
+    }
+    else
+    {
+        document.getElementById("mic_mode_div").style.display = 'none';
+        document.getElementById("rec_mode_div").style.display = 'block';
+
+        btnStart.disabled = true;
+        btnStop.disabled = true;
+        btnConnect.disabled=true;
+        isfilemode=true;
+        info_div.innerHTML='请点击选择文件';
+        
+
+    }
 }
-
-
-function getHotwords(){
-	
+function getHotwords() {
 	var obj = document.getElementById("varHot");
 
 	if(typeof(obj) == 'undefined' || obj==null || obj.value.length<=0){
@@ -854,29 +676,26 @@ function getHotwords(){
 	return  JSON.stringify(jsonresult);
 
 }
-function getAsrMode(){
+function getAsrMode() {
+    var item = null;
+    var obj = document.getElementsByName("asr_mode");
+    for (var i = 0; i < obj.length; i++) { //遍历Radio 
+        if (obj[i].checked) {
+            item = obj[i].value;  
+            break;
+        }
+    
 
-            var item = null;
-            var obj = document.getElementsByName("asr_mode");
-            for (var i = 0; i < obj.length; i++) { //遍历Radio 
-                if (obj[i].checked) {
-                    item = obj[i].value;  
-					break;
-                }
-		    
-
-           }
-            if(isfilemode)
-			{
-				item= "offline";
-			}
-		   console.log("asr mode"+item);
-		   
-		   return item;
-}
-		   
-function handleWithTimestamp(tmptext,tmptime)
-{
+    }
+    if(isfilemode)
+    {
+        item= "offline";
+    }
+    console.log("asr mode"+item);
+    
+    return item;
+}	   
+function handleWithTimestamp(tmptext,tmptime) {
 	console.log( "tmptext: " + tmptext);
 	console.log( "tmptime: " + tmptime);
     if(tmptime==null || tmptime=="undefined" || tmptext.length<=0)
@@ -928,7 +747,6 @@ async function waitSpeakingEnd() {
     return;
 }
 
-// 语音识别结果; 对jsonMsg数据解析,将识别结果附加到编辑框中
 // 语音识别结果; 对jsonMsg数据解析,将识别结果附加到编辑框中
 function getJsonMessage( jsonMsg ) {
 	//console.log(jsonMsg);
@@ -1288,7 +1106,7 @@ function recProcess(buffer, powerLevel, bufferDuration, bufferSampleRate, newBuf
 
 const chatContent = window.parent.document.getElementById('chat-content');
 
-console.log('chatContent', chatContent);
+// console.log('chatContent', chatContent);
 
 /**
  * 向聊天窗口添加文本消息

@@ -91,7 +91,7 @@ function createProgram(gl, vertexShader, fragmentShader) {
 }
 
 // 绘制
-export function webglDrawFrame(videoElement, renderWidth, renderHeight, bgColorRGB, tolerance, antiAliasingStrength) {
+export function webglDrawFrame(videoElement, renderWidth, renderHeight, bgColorRGB, tolerance, antiAliasingStrength, spill) {
     if (gl && program && bgColorRGB) {
         // 视口设置为canvas尺寸
         gl.viewport(0, 0, renderWidth, renderHeight);
@@ -119,11 +119,13 @@ export function webglDrawFrame(videoElement, renderWidth, renderHeight, bgColorR
         const bgColorLocation = gl.getUniformLocation(program, "u_bgColor");
         const toleranceLocation = gl.getUniformLocation(program, "u_tolerance");
         const antiAliasingLocation = gl.getUniformLocation(program, "u_antiAliasing");
+        const spillLocation = gl.getUniformLocation(program, "u_spill");
         
         gl.uniform1i(imageLocation, 0); // 纹理单元0
         gl.uniform3f(bgColorLocation, bgColorRGB.r/255, bgColorRGB.g/255, bgColorRGB.b/255);
         gl.uniform1f(toleranceLocation, tolerance);
         gl.uniform1f(antiAliasingLocation, antiAliasingStrength);
+        gl.uniform1f(spillLocation, spill);
         
         // 绘制
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

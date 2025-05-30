@@ -76,8 +76,9 @@ document.addEventListener('DOMContentLoaded', function() {
     };
     let isFirstFrame = true;
     let bgColorRGB = null;
-    let tolerance = 50; // 容差，建议 0-50 之间，最佳效果在 40~50 之间
+    let tolerance = 50; // 容差，建议 0-50 之间，最佳效果在 40~120 之间
     let antiAliasingStrength = 0; // 抗锯齿强度，建议 0.1-1.0 之间，推荐关闭
+    let spill = 0; // 溢出，建议 0-1.0 之间，推荐关闭
     let useGreenScreen = false;
     let inputBgColorHex = false;
     let dhPreviousSizeAndPosition = {
@@ -266,6 +267,24 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // let lastUploadedUrl = null;
 
+    // ASR 语音识别相关变量
+    var isRecordingPaused = false; // 录音状态控制变量
+    var isRec = false; // 定义isRec变量，初始为false
+
+    // 添加音频音量监测变量
+    var lastAudioVolumeTime = 0; // 上次检测到高音量的时间
+    var lastLowVolumeTime = 0; // 上次检测到低音量的时间
+    var audioVolumeThreshold = 20; // 音量阈值，可根据实际情况调整
+    var micMuteTimeout = null; // 麦克风静音超时计时器
+    var audioCheckInterval = null;
+    var audioContext = null;
+    var audioAnalyser = null;
+    var audioDataArray = null;
+    var isAudioMonitoring = false;
+
+    // 配置参数
+    var micMuteDuration = 3000; // 麦克风静音持续时间(毫秒)
+    var recoveryCheckInterval = 100; // 恢复检查间隔(毫秒)
     
     //#endregion 变量定义结束
     
@@ -411,99 +430,81 @@ document.addEventListener('DOMContentLoaded', function() {
 
                     // 定义片段着色器源码
                     // 改进的片段着色器源码 - 解决边缘线问题
+                    // 高精度绿幕扣除片段着色器 - 解决绿边问题
                     const fragmentShaderSource = `
                         precision highp float;
                         uniform sampler2D u_image;
                         uniform vec3 u_bgColor;
-                        uniform float u_tolerance;
-                        uniform float u_antiAliasing;
+                        uniform float u_tolerance;      // 对应 similarity (相似度阈值)
+                        uniform float u_antiAliasing;   // 对应 smoothness (平滑度)
+                        uniform float u_spill;          // 新增：溢出控制参数，默认0.1
                         varying vec2 v_texCoord;
 
-                        // RGB到HSV转换函数
-                        vec3 rgb2hsv(vec3 c) {
-                            vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
-                            vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
-                            vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
-                            
-                            float d = q.x - min(q.w, q.y);
-                            float e = 1.0e-10;
-                            return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+                        // RGB转UV色彩空间 - 关键优化点1
+                        // 这比HSV转换更适合绿幕抠图，因为UV分量直接表示色度信息
+                        vec2 RGBtoUV(vec3 rgb) {
+                            return vec2(
+                                rgb.r * -0.169 + rgb.g * -0.331 + rgb.b * 0.5 + 0.5,
+                                rgb.r * 0.5 + rgb.g * -0.419 + rgb.b * -0.081 + 0.5
+                            );
                         }
 
-                        // 计算HSV色彩空间中的实际距离
-                        float hsvDistance(vec3 hsv1, vec3 hsv2) {
-                            // 色相(H)的环形距离计算
-                            float hDiff = abs(hsv1.x - hsv2.x);
-                            hDiff = min(hDiff, 1.0 - hDiff); // 处理色相环形特性
-                            
-                            // 饱和度(S)和明度(V)的线性距离
-                            float sDiff = abs(hsv1.y - hsv2.y);
-                            float vDiff = abs(hsv1.z - hsv2.z);
-                            
-                            // 加权距离计算（色相权重较高）
-                            return sqrt(pow(hDiff * 2.0, 2.0) + pow(sDiff, 2.0) + pow(vDiff, 2.0));
-                        }
-
-                        // RGB距离计算（保持0-255范围）
-                        float rgbDistance(vec3 rgb1, vec3 rgb2) {
-                            vec3 diff = (rgb1 - rgb2) * 255.0; // 转回0-255范围
-                            return sqrt(dot(diff, diff));
+                        // 计算灰度值（用于溢出处理）
+                        float getLuminance(vec3 rgb) {
+                            return rgb.r * 0.2126 + rgb.g * 0.7152 + rgb.b * 0.0722;
                         }
 
                         void main() {
                             vec4 color = texture2D(u_image, v_texCoord);
                             
-                            // 保持原有的HSV计算方式，但改进距离算法
-                            vec3 hsv = rgb2hsv(color.rgb);
-                            vec3 bgHsv = rgb2hsv(u_bgColor);
-                            
-                            // RGB欧几里得距离（0-255范围）
-                            float rgbDist = rgbDistance(color.rgb, u_bgColor);
-                            
-                            // HSV各分量差值（转为0-255范围以匹配容差）
-                            float hDiff = abs(hsv.x - bgHsv.x) * 255.0;
-                            float sDiff = abs(hsv.y - bgHsv.y) * 255.0;
-                            float vDiff = abs(hsv.z - bgHsv.z) * 255.0;
-                            
-                            // 使用RGB距离作为主要判断依据
-                            float tolerance = u_tolerance;  // 保持原有容差范围 0-255
-                            float antiAlias = u_antiAliasing * 50.0; // 将0-1.0转换为0-50的像素范围
-                            
-                            // 计算alpha值
-                            float alpha = 1.0;
-                            
-                            // 特殊处理：容差为0时不做任何处理，直接显示原图
-                            if (tolerance <= 0.0) {
-                                alpha = 1.0;
-                            } else {
-                                // 正常的抠图处理逻辑
-                                if (rgbDist <= tolerance) {
-                                    // 核心区域 - 完全透明
-                                    alpha = 0.0;
-                                } else if (antiAlias > 0.0 && rgbDist <= tolerance + antiAlias) {
-                                    // 边缘区域 - 平滑过渡（只有当抗锯齿>0时才处理）
-                                    float edgeRatio = (rgbDist - tolerance) / antiAlias;
-                                    alpha = smoothstep(0.0, 1.0, edgeRatio);
-                                    
-                                    // 边缘锐化处理，让过渡更陡峭
-                                    alpha = pow(alpha, 2.0);
-                                }
-                                
-                                // 额外的HSV边缘细化处理（针对边缘线问题）
-                                // 只有在tolerance > 0 且存在边缘区域时才执行
-                                if (tolerance > 0.0 && alpha > 0.0 && alpha < 0.8) {
-                                    // 检查HSV各分量是否也接近背景色
-                                    bool hsvSimilar = (hDiff <= tolerance * 1.2) && 
-                                                    (sDiff <= tolerance * 1.2) && 
-                                                    (vDiff <= tolerance * 1.2);
-                                    
-                                    if (hsvSimilar) {
-                                        alpha *= 0.2; // 大幅降低相似HSV区域的不透明度
-                                    }
-                                }
+                            // 特殊处理：容差为0时直接显示原图
+                            if (u_tolerance <= 0.0) {
+                                gl_FragColor = color;
+                                return;
                             }
                             
-                            gl_FragColor = vec4(color.rgb, alpha * color.a);
+                            // 1. 计算色度距离 - 关键优化点2
+                            vec2 pixelUV = RGBtoUV(color.rgb);
+                            vec2 keyUV = RGBtoUV(u_bgColor);
+                            vec2 chromaVec = pixelUV - keyUV;
+                            
+                            // 色度距离（向量长度），越相似距离越小
+                            float chromaDist = sqrt(dot(chromaVec, chromaVec));
+                            
+                            // 2. 转换参数范围（从0-255到0-1）
+                            float similarity = u_tolerance / 255.0;  // 相似度阈值
+                            float smoothness = u_antiAliasing;       // 平滑度（已经是0-1范围）
+                            float spill = u_spill;                   // 溢出控制
+                            
+                            // 3. 计算基础遮罩 - 关键优化点3
+                            float baseMask = chromaDist - similarity;
+                            
+                            // 4. 计算最终Alpha值
+                            float alpha = 1.0;
+                            
+                            if (baseMask <= 0.0) {
+                                // 完全匹配绿幕颜色，完全透明
+                                alpha = 0.0;
+                            } else {
+                                // 使用平滑过渡，并应用指数曲线增强边缘
+                                alpha = pow(clamp(baseMask / smoothness, 0.0, 1.0), 1.5);
+                            }
+                            
+                            // 5. 溢出处理 - 关键优化点4
+                            // 用于处理前景边缘混合了绿幕颜色的情况
+                            vec3 finalColor = color.rgb;
+                            
+                            if (spill > 0.0) {
+                                float spillVal = pow(clamp(baseMask / spill, 0.0, 1.0), 1.5);
+                                
+                                // 计算当前像素的灰度值
+                                float desat = getLuminance(color.rgb);
+                                
+                                // 混合原色和去饱和色，减少绿色溢出
+                                finalColor = mix(vec3(desat), color.rgb, spillVal);
+                            }
+                            
+                            gl_FragColor = vec4(finalColor, alpha * color.a);
                         }
                     `;
 
@@ -556,6 +557,14 @@ document.addEventListener('DOMContentLoaded', function() {
         } catch (error) {
             console.error('连接OC服务器失败:', error);
             showToast('连接OC服务器失败: ' + error.message, 'error');
+        }
+
+        // 连接ASR
+        try {
+            await connectASRServer();
+        } catch (error) {
+            console.error('连接ASR失败:', error);
+            showToast('连接ASR失败: ' + error.message, 'error');
         }
     }
 
@@ -769,7 +778,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         // 使用WebGL进行绿幕处理
-        webgl.webglDrawFrame(videoElement, renderWidth, renderHeight, bgColorRGB, tolerance, antiAliasingStrength);
+        webgl.webglDrawFrame(videoElement, renderWidth, renderHeight, bgColorRGB, tolerance, antiAliasingStrength, spill);
 
         // 计算帧处理时间
         frameProcessingTime = performance.now() - startTime;
@@ -898,7 +907,37 @@ document.addEventListener('DOMContentLoaded', function() {
                     },
                     onConnected: (data) => {
                         console.log('ASR连接成功:', data);
-                        updateASRStatusHTML('<span style="color: green;">ASR连接成功...</span>');
+                        updateASRStatusHTML('<span style="color: green;">ASR 语音识别服务连接成功...</span>');
+                
+                        
+                        // 发送初始化请求
+                        var chunk_size = new Array(5, 10, 5);
+                        var request = {
+                            "chunk_size": chunk_size,
+                            "wav_name": "h5",
+                            "is_speaking": true,
+                            "chunk_interval": 10,
+                            "itn": getUseITN(),
+                            "mode": getAsrMode(),
+                        };
+                        
+                        // 处理文件模式
+                        if (isfilemode) {
+                            request.wav_format = file_ext;
+                            if (file_ext == "wav") {
+                                request.wav_format = "PCM";
+                                request.audio_fs = file_sample_rate;
+                            }
+                        }
+                        
+                        // 热词处理
+                        const hotwords = getHotwords();
+                        if (hotwords != null) {
+                            request.hotwords = hotwords;
+                        }
+                        
+                        console.log(JSON.stringify(request));
+                        asrConnection.send(JSON.stringify(request));
                     },
                     onDisconnected: (data) => {
                         console.log('ASR连接断开:', data);
@@ -906,20 +945,41 @@ document.addEventListener('DOMContentLoaded', function() {
                     },
                     onError: (error) => {
                         console.error('ASR连接错误:', error);
-                        updateASRStatusHTML('<span style="color: red;">ASR连接错误...</span>');
+                        updateASRStatusHTML(`<span style="color: red;">ASR连接错误: ${error.error || '未知错误'}</span>`);
+                        
+                        // 原wsconnecter.js中的错误处理
+                        info_div.innerHTML = '<span style="color:#f72585">❌ 连接错误: ' + (error.error || '未知错误') + '</span>';
+                        
+                        // 在移动设备上添加重试消息
+                        if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+                            setTimeout(function() {
+                                info_div.innerHTML = '<span style="color:#ff9f1c">点击"连接"按钮重新尝试连接</span>';
+                                
+                                // 重置按钮状态
+                                var btnConnect = document.getElementById('btnConnect');
+                                var btnStart = document.getElementById('btnStart');
+                                var btnStop = document.getElementById('btnStop');
+                                
+                                if (btnConnect) btnConnect.disabled = false;
+                                if (btnStart) btnStart.disabled = true;
+                                if (btnStop) btnStop.disabled = true;
+                            }, 2000);
+                        }
                     },
                     onMessage: (data) => {
-                        console.log('收到ASR消息:', data);
-                        updateASRStatusHTML('<span style="color: blue;">收到ASR消息...</span>');
+                        // 处理从服务器接收的消息，也就是ASR的识别结果
+                        msgHandle(data.event);
                     }
                 });
             }
 
-            const url = `wss://${window.asrHost}/ws/client`;
-            await asrConnection.connect(url);
+            // 连接到ASR服务器
+            // const Uri = document.getElementById('wssip').value;
+            const Uri = "wss://www.funasr.com:10096/";
+            await asrConnection.connect(Uri);
         } catch (error) {
-            console.error('创建ASR连接失败:', error);
-            updateASRStatusHTML('<span style="color: red;">创建ASR连接失败...</span>');
+            console.error('ASR连接失败:', error);
+            updateASRStatusHTML('<span style="color: red;">ASR连接失败: ' + (error.message || '未知错误') + '</span>');
             throw error;
         }
     }
@@ -2463,7 +2523,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // 更新ASR状态HTML
     function updateASRStatusHTML(html) {
-        els.asrStatusElement.innerHTML = html;
+        els.asrInfoElement.innerHTML = html;
     }
 
     // 应用主题，待整理
@@ -3321,18 +3381,60 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function startVisualization(player) {
-        function animate() {
-            player.bars.forEach(bar => {
-                const height = Math.random() * 60 + 10;
-                bar.style.height = `${height}px`;
+        let lastAnimationTime = 0;
+        
+        // 动态获取CSS中.bar元素的transition-duration
+        const getBarTransitionDuration = () => {
+            // 获取一个bar元素
+            const barElement = player.bars[0];
+            if (!barElement) return 200; // 默认值
+        
+            // 获取计算后的样式
+            const computedStyle = window.getComputedStyle(barElement);
+            const transitionDuration = computedStyle.getPropertyValue('transition-duration');
+        
+            // 分割多个过渡时间设置（以逗号分隔不同的过渡效果设置）
+            const durations = transitionDuration.split(',');
+            let maxDurationMs = 0;
+            durations.forEach((durationStr) => {
+                let durationMs = 200; // 默认值
+                durationStr = durationStr.trim(); // 去除前后空格
+                if (durationStr.includes('ms')) {
+                    durationMs = parseFloat(durationStr);
+                } else if (durationStr.includes('s')) {
+                    durationMs = parseFloat(durationStr) * 1000;
+                }
+                maxDurationMs = Math.max(maxDurationMs, durationMs);
             });
+        
+            return maxDurationMs;
+        };
+        
+        const animationDelay = getBarTransitionDuration();
+        
+        function animate(timestamp) {
+            // 检查是否过了足够的时间进行下一次动画
+            if (!lastAnimationTime || timestamp - lastAnimationTime >= animationDelay) {
+                lastAnimationTime = timestamp;
+                
+                player.bars.forEach(bar => {
+                    const height = Math.random() * 80 + 20;
+                    bar.style.height = `${height}%`;
+                });
+            }
             
             if (isMediaPlaying) {
-                animationFrame = requestAnimationFrame(() => animate());
+                animationFrame = requestAnimationFrame(animate);
             }
         }
         
-        animate();
+        // 在开始新的动画之前，确保停止之前的动画
+        if (animationFrame) {
+            cancelAnimationFrame(animationFrame);
+        }
+        
+        // 启动动画
+        animationFrame = requestAnimationFrame(animate);
     }
 
     function stopVisualization(player) {

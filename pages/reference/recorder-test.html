@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Recorder.js 测试页面</title>
+    <style>
+        body {
+            font-family: 'Microsoft YaHei', Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            line-height: 1.6;
+            color: #333;
+        }
+        h1 {
+            color: #2a6496;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .card {
+            background: #f9f9f9;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .btn-group {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        button {
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 15px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background-color 0.3s;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        button:disabled {
+            background-color: #cccccc;
+            cursor: not-allowed;
+        }
+        #start-btn {
+            background-color: #4CAF50;
+        }
+        #stop-btn {
+            background-color: #f44336;
+        }
+        #pause-btn {
+            background-color: #ff9800;
+        }
+        #resume-btn {
+            background-color: #2196F3;
+        }
+        .volume-container {
+            margin-top: 15px;
+            margin-bottom: 15px;
+        }
+        .volume-bar-background {
+            background-color: #e0e0e0;
+            height: 20px;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        .volume-bar {
+            height: 100%;
+            width: 0%;
+            transition: width 0.1s;
+        }
+        #volume-bar {
+            background-color: #4CAF50;
+        }
+        #speaker-volume-bar {
+            background-color: #2196F3;
+        }
+        .status {
+            margin-top: 15px;
+            padding: 10px;
+            border-radius: 4px;
+            background-color: #f0f0f0;
+            min-height: 40px;
+        }
+        .config-section {
+            margin-top: 20px;
+        }
+        .config-item {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        input[type="number"] {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .toggle-switch {
+            position: relative;
+            display: inline-block;
+            width: 60px;
+            height: 34px;
+        }
+        .toggle-switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #ccc;
+            transition: .4s;
+            border-radius: 34px;
+        }
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 26px;
+            width: 26px;
+            left: 4px;
+            bottom: 4px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+        input:checked + .slider {
+            background-color: #2196F3;
+        }
+        input:checked + .slider:before {
+            transform: translateX(26px);
+        }
+        .speaker-status {
+            font-weight: bold;
+            margin-left: 10px;
+        }
+        .audio-section {
+            margin-top: 20px;
+        }
+        audio {
+            width: 100%;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Recorder.js 测试页面</h1>
+    
+    <div class="card">
+        <h2>录音控制</h2>
+        <div class="btn-group">
+            <button id="start-btn">开始录音</button>
+            <button id="stop-btn" disabled>停止录音</button>
+            <button id="pause-btn" disabled>暂停录音</button>
+            <button id="resume-btn" disabled>恢复录音</button>
+            <button id="test-mic-btn">测试麦克风</button>
+        </div>
+        
+        <div class="volume-container">
+            <label>麦克风音量</label>
+            <div class="volume-bar-background">
+                <div id="volume-bar" class="volume-bar"></div>
+            </div>
+        </div>
+        
+        <div class="status" id="status">
+            等待操作...
+        </div>
+    </div>
+    
+    <div class="card">
+        <h2>扬声器检测</h2>
+        <div style="display: flex; align-items: center; margin-bottom: 15px;">
+            <label class="toggle-switch">
+                <input type="checkbox" id="speaker-detection-toggle">
+                <span class="slider"></span>
+            </label>
+            <span class="speaker-status" id="speaker-status">检测已关闭</span>
+        </div>
+        
+        <div class="volume-container">
+            <label>扬声器音量</label>
+            <div class="volume-bar-background">
+                <div id="speaker-volume-bar" class="volume-bar"></div>
+            </div>
+        </div>
+        
+        <div class="config-item">
+            <label for="speaker-threshold">扬声器音量阈值</label>
+            <input type="number" id="speaker-threshold" value="20" min="1" max="100" step="1">
+            <small style="display: block; margin-top: 5px; color: #666;">当检测到扬声器音量高于此值时，将暂停录音</small>
+        </div>
+        
+        <div class="config-item">
+            <label for="speaker-hold-time">扬声器静音持续时间（毫秒）</label>
+            <input type="number" id="speaker-hold-time" value="300" min="100" max="2000" step="100">
+            <small style="display: block; margin-top: 5px; color: #666;">扬声器停止输出声音后，等待多长时间恢复录音</small>
+        </div>
+        
+        <button id="apply-speaker-config-btn">应用扬声器配置</button>
+        
+        <div style="margin-top: 20px; border-top: 1px solid #ddd; padding-top: 15px;">
+            <h3>上传媒体文件</h3>
+            <p style="color: #666; font-size: 14px;">上传音频或视频文件，扬声器检测将监听这些媒体的声音输出</p>
+            
+            <div class="config-item">
+                <label for="media-upload">选择音频或视频文件</label>
+                <input type="file" id="media-upload" accept="audio/*,video/*" style="width: 100%; padding: 8px 0;">
+            </div>
+            
+            <div class="media-container" style="margin-top: 15px; display: none;" id="audio-container">
+                <h4>音频播放器</h4>
+                <audio id="uploaded-audio" controls style="width: 100%;"></audio>
+            </div>
+            
+            <div class="media-container" style="margin-top: 15px; display: none;" id="video-container">
+                <h4>视频播放器</h4>
+                <video id="uploaded-video" controls style="width: 100%; max-height: 300px;"></video>
+            </div>
+            
+            <div style="margin-top: 15px;">
+                <button id="detect-media-btn" disabled>检测此媒体文件</button>
+            </div>
+        </div>
+    </div>
+    
+    <div class="card">
+        <h2>录音结果</h2>
+        <div class="audio-section">
+            <audio id="audio-player" controls></audio>
+        </div>
+        <div class="btn-group">
+            <button id="download-btn" disabled>下载录音</button>
+        </div>
+    </div>
+    
+    <script src="../../vendors/recorder/recorder-core.js"></script>
+    <script src="../../vendors/recorder/wav.js"></script>
+    <script src="../../vendors/recorder/pcm.js"></script>
+    
+    <script type="module">
+        import { 
+            initRecorder, 
+            startRecording, 
+            stopRecording, 
+            pauseRecording, 
+            resumeRecording,
+            requestMicrophoneAccess,
+            isRecording,
+            isRecordingPaused
+        } from '../../utils/recorder.js';
+        
+        import {
+            initDetector,
+            startDetection,
+            stopDetection,
+            updateConfig,
+            isSpeaking,
+            isDetecting
+        } from '../../utils/speaker-detector.js';
+        
+        // 获取DOM元素
+        const startBtn = document.getElementById('start-btn');
+        const stopBtn = document.getElementById('stop-btn');
+        const pauseBtn = document.getElementById('pause-btn');
+        const resumeBtn = document.getElementById('resume-btn');
+        const testMicBtn = document.getElementById('test-mic-btn');
+        const volumeBar = document.getElementById('volume-bar');
+        const statusEl = document.getElementById('status');
+        const audioPlayer = document.getElementById('audio-player');
+        const downloadBtn = document.getElementById('download-btn');
+        
+        // 扬声器检测相关元素
+        const speakerDetectionToggle = document.getElementById('speaker-detection-toggle');
+        const speakerStatus = document.getElementById('speaker-status');
+        const speakerVolumeBar = document.getElementById('speaker-volume-bar');
+        const speakerThresholdInput = document.getElementById('speaker-threshold');
+        const speakerHoldTimeInput = document.getElementById('speaker-hold-time');
+        const applySpeakerConfigBtn = document.getElementById('apply-speaker-config-btn');
+        
+        // 媒体上传相关元素
+        const mediaUploadInput = document.getElementById('media-upload');
+        const uploadedAudio = document.getElementById('uploaded-audio');
+        const uploadedVideo = document.getElementById('uploaded-video');
+        const audioContainer = document.getElementById('audio-container');
+        const videoContainer = document.getElementById('video-container');
+        const detectMediaBtn = document.getElementById('detect-media-btn');
+        
+        // 当前活跃的媒体元素（用于扬声器检测）
+        let activeMediaElement = null;
+        
+        // 录音Blob对象
+        let recordedBlob = null;
+        
+        // 扬声器检测状态
+        let speakerDetectionEnabled = false;
+        let wasPausedBySpeaker = false;
+        
+        // 初始化录音器
+        initRecorder({
+            onVolumeChange: (volume) => {
+                // 更新音量显示
+                volumeBar.style.width = `${Math.min(100, volume)}%`;
+                
+                // 根据音量变化颜色
+                if (volume < 20) {
+                    volumeBar.style.backgroundColor = '#4CAF50'; // 绿色
+                } else if (volume > 70) {
+                    volumeBar.style.backgroundColor = '#f44336'; // 红色
+                } else {
+                    volumeBar.style.backgroundColor = '#ff9800'; // 橙色
+                }
+            },
+            onRecordStart: () => {
+                statusEl.textContent = '录音中...';
+                statusEl.style.backgroundColor = '#e8f5e9';
+                
+                // 更新按钮状态
+                startBtn.disabled = true;
+                stopBtn.disabled = false;
+                pauseBtn.disabled = false;
+                resumeBtn.disabled = true;
+                downloadBtn.disabled = true;
+            },
+            onRecordStop: (blob, duration) => {
+                statusEl.textContent = `录音已停止，时长: ${duration.toFixed(1)}秒`;
+                statusEl.style.backgroundColor = '#ffebee';
+                
+                // 更新按钮状态
+                startBtn.disabled = false;
+                stopBtn.disabled = true;
+                pauseBtn.disabled = true;
+                resumeBtn.disabled = true;
+                
+                // 重置音量条
+                volumeBar.style.width = '0%';
+            },
+            onRecordPause: () => {
+                statusEl.textContent = '录音已暂停';
+                statusEl.style.backgroundColor = '#fff8e1';
+                
+                // 更新按钮状态
+                pauseBtn.disabled = true;
+                resumeBtn.disabled = false;
+            },
+            onRecordResume: () => {
+                statusEl.textContent = '录音已恢复';
+                statusEl.style.backgroundColor = '#e8f5e9';
+                
+                // 更新按钮状态
+                pauseBtn.disabled = false;
+                resumeBtn.disabled = true;
+            },
+            onRecordData: (data, duration) => {
+                // 可以在这里处理录音数据
+                // console.log(`收到 ${data.length} 字节的录音数据，持续时间: ${duration}ms`);
+            },
+            onRecordError: (error) => {
+                statusEl.textContent = `录音错误: ${error}`;
+                statusEl.style.backgroundColor = '#ffebee';
+                console.error('录音错误:', error);
+                
+                // 重置按钮状态
+                startBtn.disabled = false;
+                stopBtn.disabled = true;
+                pauseBtn.disabled = true;
+                resumeBtn.disabled = true;
+            }
+        });
+        
+        // 初始化扬声器检测器
+        initDetector({
+            volumeThreshold: parseInt(speakerThresholdInput.value),
+            speakingHoldTime: parseInt(speakerHoldTimeInput.value),
+            onSpeakingStart: (volume) => {
+                speakerStatus.textContent = `检测到声音 (${volume}%)`;
+                speakerStatus.style.color = '#f44336'; // 红色
+                
+                // 如果录音正在进行且未暂停，则暂停录音
+                if (isRecording && !isRecordingPaused && speakerDetectionEnabled) {
+                    pauseRecording();
+                    wasPausedBySpeaker = true;
+                    statusEl.textContent = '检测到扬声器声音，录音已暂停';
+                    statusEl.style.backgroundColor = '#fff8e1';
+                }
+            },
+            onSpeakingEnd: () => {
+                speakerStatus.textContent = '未检测到声音';
+                speakerStatus.style.color = '#4CAF50'; // 绿色
+                
+                // 如果录音是由扬声器检测暂停的，则恢复录音
+                if (isRecording && isRecordingPaused && wasPausedBySpeaker && speakerDetectionEnabled) {
+                    resumeRecording();
+                    wasPausedBySpeaker = false;
+                    statusEl.textContent = '扬声器静音，录音已恢复';
+                    statusEl.style.backgroundColor = '#e8f5e9';
+                }
+            },
+            onVolumeChange: (volume) => {
+                // 更新扬声器音量显示
+                speakerVolumeBar.style.width = `${volume}%`;
+                
+                // 根据音量变化颜色
+                if (volume < 20) {
+                    speakerVolumeBar.style.backgroundColor = '#2196F3'; // 蓝色
+                } else if (volume > 70) {
+                    speakerVolumeBar.style.backgroundColor = '#f44336'; // 红色
+                } else {
+                    speakerVolumeBar.style.backgroundColor = '#ff9800'; // 橙色
+                }
+            },
+            onError: (error) => {
+                console.error('扬声器检测错误:', error);
+                speakerStatus.textContent = '检测错误';
+                speakerStatus.style.color = '#f44336'; // 红色
+                
+                // 关闭扬声器检测
+                speakerDetectionToggle.checked = false;
+                toggleSpeakerDetection();
+            }
+        });
+        
+        // 扬声器检测开关事件
+        speakerDetectionToggle.addEventListener('change', () => {
+            toggleSpeakerDetection();
+        });
+        
+        // 切换扬声器检测状态
+        function toggleSpeakerDetection() {
+            speakerDetectionEnabled = speakerDetectionToggle.checked;
+            
+            if (speakerDetectionEnabled) {
+                // 如果有活跃的媒体元素，就检测它
+                if (activeMediaElement) {
+                    startDetection(activeMediaElement)
+                        .then(() => {
+                            speakerStatus.textContent = `检测已开启，监听${activeMediaElement.tagName === 'AUDIO' ? '音频' : '视频'}播放`;
+                            speakerStatus.style.color = '#4CAF50'; // 绿色
+                        })
+                        .catch(err => {
+                            console.error('启动扬声器检测失败:', err);
+                            speakerDetectionToggle.checked = false;
+                            speakerDetectionEnabled = false;
+                            speakerStatus.textContent = '启动检测失败';
+                            speakerStatus.style.color = '#f44336'; // 红色
+                        });
+                } else {
+                    // 没有媒体元素，提示用户
+                    alert('请先上传并选择要检测的媒体文件！');
+                    speakerDetectionToggle.checked = false;
+                    speakerDetectionEnabled = false;
+                }
+            } else {
+                stopDetection();
+                speakerVolumeBar.style.width = '0%';
+                speakerStatus.textContent = '检测已关闭';
+                speakerStatus.style.color = '#666'; // 灰色
+                
+                // 如果录音是由扬声器检测暂停的，则恢复录音
+                if (isRecording && isRecordingPaused && wasPausedBySpeaker) {
+                    resumeRecording();
+                    wasPausedBySpeaker = false;
+                    statusEl.textContent = '扬声器检测已关闭，录音已恢复';
+                    statusEl.style.backgroundColor = '#e8f5e9';
+                }
+            }
+        }
+        
+        // 应用扬声器配置
+        applySpeakerConfigBtn.addEventListener('click', () => {
+            const threshold = parseInt(speakerThresholdInput.value);
+            const holdTime = parseInt(speakerHoldTimeInput.value);
+            
+            updateConfig({
+                volumeThreshold: threshold,
+                speakingHoldTime: holdTime
+            });
+            
+            statusEl.textContent = `扬声器配置已应用 - 阈值: ${threshold}, 静音时间: ${holdTime}ms`;
+            statusEl.style.backgroundColor = '#e3f2fd';
+        });
+        
+        // 绑定按钮事件
+        startBtn.addEventListener('click', () => {
+            startRecording().then(() => {
+                console.log('录音已开始');
+            }).catch(err => {
+                statusEl.textContent = `开始录音失败: ${err}`;
+                console.error('开始录音失败:', err);
+            });
+        });
+        
+        stopBtn.addEventListener('click', () => {
+            stopRecording().then(({blob, duration}) => {
+                console.log('录音已停止，时长:', duration);
+                
+                // 保存录音Blob
+                recordedBlob = blob;
+                
+                // 创建音频元素播放录音
+                const audioURL = URL.createObjectURL(blob);
+                audioPlayer.src = audioURL;
+                
+                // 启用下载按钮
+                downloadBtn.disabled = false;
+            }).catch(err => {
+                statusEl.textContent = `停止录音失败: ${err}`;
+                console.error('停止录音失败:', err);
+            });
+        });
+        
+        pauseBtn.addEventListener('click', () => {
+            if (pauseRecording()) {
+                console.log('录音已暂停');
+                wasPausedBySpeaker = false; // 手动暂停
+            } else {
+                console.error('暂停录音失败');
+            }
+        });
+        
+        resumeBtn.addEventListener('click', () => {
+            if (resumeRecording()) {
+                console.log('录音已恢复');
+                wasPausedBySpeaker = false; // 手动恢复
+            } else {
+                console.error('恢复录音失败');
+            }
+        });
+        
+        testMicBtn.addEventListener('click', () => {
+            statusEl.textContent = '正在测试麦克风权限...';
+            
+            requestMicrophoneAccess().then(() => {
+                statusEl.textContent = '麦克风访问正常，可以开始录音';
+                statusEl.style.backgroundColor = '#e8f5e9';
+            }).catch(err => {
+                statusEl.textContent = `麦克风访问失败: ${err}`;
+                statusEl.style.backgroundColor = '#ffebee';
+                console.error('麦克风访问失败:', err);
+            });
+        });
+        
+        downloadBtn.addEventListener('click', () => {
+            if (recordedBlob) {
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(recordedBlob);
+                a.download = `recording_${new Date().getTime()}.wav`;
+                a.click();
+            }
+        });
+        
+        // 处理媒体文件上传
+        mediaUploadInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files[0]) {
+                const file = e.target.files[0];
+                const fileURL = URL.createObjectURL(file);
+                
+                // 重置之前的设置
+                if (speakerDetectionEnabled) {
+                    speakerDetectionToggle.checked = false;
+                    toggleSpeakerDetection();
+                }
+                
+                // 隐藏所有媒体容器
+                audioContainer.style.display = 'none';
+                videoContainer.style.display = 'none';
+                
+                // 根据文件类型显示对应的播放器
+                if (file.type.startsWith('audio/')) {
+                    uploadedAudio.src = fileURL;
+                    audioContainer.style.display = 'block';
+                    activeMediaElement = uploadedAudio;
+                } else if (file.type.startsWith('video/')) {
+                    uploadedVideo.src = fileURL;
+                    videoContainer.style.display = 'block';
+                    activeMediaElement = uploadedVideo;
+                }
+                
+                // 启用检测按钮
+                detectMediaBtn.disabled = false;
+                
+                statusEl.textContent = `已上传${file.type.startsWith('audio/') ? '音频' : '视频'}文件: ${file.name}`;
+                statusEl.style.backgroundColor = '#e3f2fd';
+            }
+        });
+        
+        // 检测媒体按钮点击事件
+        detectMediaBtn.addEventListener('click', () => {
+            if (activeMediaElement) {
+                // 开始播放媒体
+                activeMediaElement.play();
+                
+                // 开启检测
+                speakerDetectionToggle.checked = true;
+                toggleSpeakerDetection();
+            }
+        });
+        
+        // 监听媒体元素播放结束事件
+        uploadedAudio.addEventListener('ended', () => {
+            if (speakerDetectionEnabled) {
+                speakerDetectionToggle.checked = false;
+                toggleSpeakerDetection();
+                speakerStatus.textContent = '媒体播放结束，检测已停止';
+            }
+        });
+        
+        uploadedVideo.addEventListener('ended', () => {
+            if (speakerDetectionEnabled) {
+                speakerDetectionToggle.checked = false;
+                toggleSpeakerDetection();
+                speakerStatus.textContent = '媒体播放结束，检测已停止';
+            }
+        });
+        
+        // 页面加载完成后自动测试麦克风
+        window.addEventListener('load', () => {
+            requestMicrophoneAccess().then(() => {
+                statusEl.textContent = '麦克风访问正常，可以开始录音';
+                statusEl.style.backgroundColor = '#e8f5e9';
+            }).catch(err => {
+                statusEl.textContent = `麦克风访问失败: ${err}`;
+                statusEl.style.backgroundColor = '#ffebee';
+                console.error('麦克风访问失败:', err);
+            });
+        });
+    </script>
+</body>
+</html> 

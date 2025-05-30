@@ -46,7 +46,63 @@ function cacheElements() {
     elements.canvasStatus = document.getElementById('canvas-status');
     elements.statusElement = document.getElementById('info_div');
     elements.asrStatusElement = document.getElementById('asr-status');
+    elements.asrInfoElement = document.getElementById('asr_info_div');
     elements.windowStatusElement = document.getElementById('canvas-status');
+    
+    // ----- ASR语音识别相关元素 -----
+    // ASR基本元素
+    // elements.wssip = document.getElementById('wssip');
+    // elements.wsslink = document.getElementById('wsslink');
+    // elements.infoWslink = document.getElementById('info_wslink');
+    elements.asrResultArea = document.getElementById('varArea');
+    elements.btnConnect = document.getElementById('btnConnect');
+    elements.btnStart = document.getElementById('btnStart');
+    elements.btnStop = document.getElementById('btnStop');
+    elements.audioRecord = document.getElementById('audio_record');
+    
+    // ASR录音模式选择
+    elements.micRadio = document.getElementById('mic-radio');
+    elements.fileRadio = document.getElementById('file-radio');
+    
+    // ASR模型选择
+    elements.twopassRadio = document.getElementById('2pass-radio');
+    elements.onlineRadio = document.getElementById('online-radio');
+    elements.offlineRadio = document.getElementById('offline-radio');
+    
+    // ASR文件上传
+    elements.upfile = document.getElementById('upfile');
+    
+    // ASR模式设置区域
+    elements.micModeDiv = document.getElementById('mic_mode_div');
+    elements.recModeDiv = document.getElementById('rec_mode_div');
+    elements.useItnDiv = document.getElementById('use_itn_div');
+    
+    // ITN设置
+    elements.itnFalse = document.getElementById('itn-false');
+    elements.itnTrue = document.getElementById('itn-true');
+    
+    // 热词设置
+    elements.varHot = document.getElementById('varHot');
+    
+    // 高级设置
+    elements.toggleAdvanced = document.getElementById('toggle-advanced');
+    elements.advancedSettings = document.getElementById('advanced-settings');
+    
+    // 音量控制
+    elements.thresholdSliderASR = document.getElementById('threshold-slider');
+    elements.thresholdValueDisplay = document.getElementById('threshold-value-display');
+    elements.speakerDetectionToggle = document.getElementById('speaker-detection-toggle');
+    elements.muteDurationSlider = document.getElementById('mute-duration-slider');
+    elements.muteDurationValue = document.getElementById('mute-duration-value');
+    elements.volumeBar = document.getElementById('volume-bar');
+    elements.audioVolumeBar = document.getElementById('audio-volume-bar');
+    
+    // 人脸检测相关元素
+    elements.faceDetectionContainer = document.getElementById('face-detection-container');
+    elements.faceVideo = document.getElementById('face-video');
+    elements.faceCanvas = document.getElementById('face-canvas');
+    elements.faceStatus = document.getElementById('face-status');
+    
     // ----- 一、界面直接元素 -----
     // --- (1) 数字人画板元素
     elements.mediaElement = document.getElementById('media');

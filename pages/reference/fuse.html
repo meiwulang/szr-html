@@ -1,0 +1,12 @@
+<script src="https://cdn.jsdelivr.net/npm/fuse.js@6.6.2"></script>
+<script>
+    const list = [{title: '开慧'}, { title: '开会' }, { title: '报告' }];
+    const options = {
+      keys: ['title'],
+      includeScore: true,
+    };
+  
+    const fuse = new Fuse(list, options);
+    const result = fuse.search('开回');
+    console.log(result);
+</script>
