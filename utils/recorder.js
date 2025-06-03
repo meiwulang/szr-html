@@ -8,6 +8,9 @@ let recorder = null;
 export let isRecordingPaused = false;
 export let isRecording = false;
 
+// 音频数据缓冲区
+let sampleBuf = new Int16Array(0);
+
 // 事件回调
 let onVolumeChange = null;
 let onRecordStart = null;
@@ -16,6 +19,7 @@ let onRecordPause = null;
 let onRecordResume = null;
 let onRecordData = null;
 let onRecordError = null;
+let onSendAudioData = null; // 新增：发送音频数据的回调函数
 
 // 初始化录音器
 export function initRecorder(options = {}) {
@@ -37,6 +41,10 @@ export function initRecorder(options = {}) {
     onRecordResume = options.onRecordResume;
     onRecordData = options.onRecordData;
     onRecordError = options.onRecordError;
+    onSendAudioData = options.onSendAudioData; // 新增：初始化发送数据回调
+    
+    // 重置缓冲区
+    sampleBuf = new Int16Array(0);
     
     return true;
   } catch (e) {
@@ -49,22 +57,47 @@ export function initRecorder(options = {}) {
 function processRecordingData(buffer, powerLevel, bufferDuration, bufferSampleRate, newBufferIdx, asyncEnd) {
   // 如果录音已暂停，不处理
   if (isRecordingPaused) {
-    return;
+      return;
   }
   
   // 回调音量级别
   if (onVolumeChange && typeof onVolumeChange === 'function') {
-    onVolumeChange(powerLevel);
+      onVolumeChange(powerLevel);
   }
   
   // 处理录音数据
-  if (isRecording && onRecordData && typeof onRecordData === 'function') {
-    const data_48k = buffer[buffer.length-1];  
-    const array_48k = new Array(data_48k);
-    const data_16k = Recorder.SampleData(array_48k, bufferSampleRate, 16000).data;
-    
-    onRecordData(data_16k, bufferDuration);
+  if (isRecording) {
+      const data_48k = buffer[buffer.length-1];  
+      const array_48k = new Array(data_48k);
+      const data_16k = Recorder.SampleData(array_48k, bufferSampleRate, 16000).data;
+      
+      // 将新数据添加到缓冲区
+      const newSampleBuf = new Int16Array(sampleBuf.length + data_16k.length);
+      newSampleBuf.set(sampleBuf);
+      newSampleBuf.set(data_16k, sampleBuf.length);
+      sampleBuf = newSampleBuf;
+      
+      // console.log("缓冲区大小:", sampleBuf.length, "音量:", powerLevel);
+      
+      // 按块发送数据到ASR服务
+      const CHUNK_SIZE = 2048; // 块大小
+      
+      // 如果有发送回调并且有足够的数据，按块发送
+      if (onSendAudioData && typeof onSendAudioData === 'function') {
+          while (sampleBuf.length >= CHUNK_SIZE) {
+              const sendBuf = sampleBuf.slice(0, CHUNK_SIZE);
+              sampleBuf = sampleBuf.slice(CHUNK_SIZE);
+              
+              // 调用发送回调，直接发送ArrayBuffer
+              onSendAudioData(sendBuf.buffer, bufferDuration);
+          }
+      }
   }
+}
+
+// 重置音频缓冲区
+export function resetAudioBuffer() {
+  sampleBuf = new Int16Array(0);
 }
 
 // 开始录音
@@ -76,6 +109,9 @@ export function startRecording() {
   
   return new Promise((resolve, reject) => {
     recorder.open(() => {
+      // 重置缓冲区
+      resetAudioBuffer();
+      
       recorder.start();
       isRecording = true;
       isRecordingPaused = false;
@@ -117,6 +153,9 @@ export function stopRecording() {
       
       // 恢复原始类型设置
       recConfig.type = originalType;
+      
+      // 重置缓冲区
+      resetAudioBuffer();
       
       if (onRecordStop && typeof onRecordStop === 'function') {
         onRecordStop(blob, duration);

@@ -337,7 +337,7 @@
                 downloadBtn.disabled = true;
             },
             onRecordStop: (blob, duration) => {
-                statusEl.textContent = `录音已停止，时长: ${duration.toFixed(1)}秒`;
+                statusEl.textContent = `录音已停止，时长: ${duration.toFixed(1)/1000}秒`;
                 statusEl.style.backgroundColor = '#ffebee';
                 
                 // 更新按钮状态

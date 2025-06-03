@@ -13,7 +13,7 @@ let analyseInterval = null;
 
 // 配置参数
 let volumeThreshold = 20; // 音量阈值，当检测到的音量高于此值时认为有声音输出
-let checkInterval = 100; // 检测间隔时间(毫秒)
+let checkInterval = 200; // 检测间隔时间(毫秒)
 let speakingHoldTime = 300; // 声音停止后保持"正在发声"状态的时间(毫秒)
 let minDecibels = -90; // 分析器最小分贝值
 let maxDecibels = -10; // 分析器最大分贝值
@@ -32,7 +32,7 @@ let onError = null; // 错误回调
  * 初始化扬声器检测器
  * @param {Object} options 配置选项
  * @param {number} [options.volumeThreshold=20] 音量阈值
- * @param {number} [options.checkInterval=100] 检测间隔(毫秒)
+ * @param {number} [options.checkInterval=200] 检测间隔(毫秒)
  * @param {number} [options.speakingHoldTime=300] 声音停止后保持状态的时间(毫秒)
  * @param {number} [options.minDecibels=-90] 分析器最小分贝值
  * @param {number} [options.maxDecibels=-10] 分析器最大分贝值

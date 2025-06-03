@@ -54,48 +54,48 @@ function cacheElements() {
     // elements.wssip = document.getElementById('wssip');
     // elements.wsslink = document.getElementById('wsslink');
     // elements.infoWslink = document.getElementById('info_wslink');
-    elements.asrResultArea = document.getElementById('varArea');
-    elements.btnConnect = document.getElementById('btnConnect');
-    elements.btnStart = document.getElementById('btnStart');
-    elements.btnStop = document.getElementById('btnStop');
-    elements.audioRecord = document.getElementById('audio_record');
+    elements.asrResultArea = document.getElementById('asrVarArea');
+    elements.asrBtnConnect = document.getElementById('asr-btn-connect');
+    elements.asrBtnStart = document.getElementById('asr-btn-start');
+    elements.asrBtnStop = document.getElementById('asr-btn-stop');
+    elements.asrAudioRecord = document.getElementById('asr-audio-record');
     
     // ASR录音模式选择
-    elements.micRadio = document.getElementById('mic-radio');
-    elements.fileRadio = document.getElementById('file-radio');
+    elements.asrMicRadio = document.getElementById('asr-mic-radio');
+    elements.asrFileRadio = document.getElementById('asr-file-radio');
     
     // ASR模型选择
-    elements.twopassRadio = document.getElementById('2pass-radio');
-    elements.onlineRadio = document.getElementById('online-radio');
-    elements.offlineRadio = document.getElementById('offline-radio');
+    elements.asrTwopassRadio = document.getElementById('asr-2pass-radio');
+    elements.asrOnlineRadio = document.getElementById('asr-online-radio');
+    elements.asrOfflineRadio = document.getElementById('asr-offline-radio');
     
     // ASR文件上传
-    elements.upfile = document.getElementById('upfile');
+    elements.asrUpfile = document.getElementById('asr-upfile');
     
     // ASR模式设置区域
-    elements.micModeDiv = document.getElementById('mic_mode_div');
-    elements.recModeDiv = document.getElementById('rec_mode_div');
-    elements.useItnDiv = document.getElementById('use_itn_div');
+    elements.asrMicModeDiv = document.getElementById('asr-mic-mode-div');
+    elements.asrRecModeDiv = document.getElementById('asr-rec-mode-div');
+    elements.asrUseItnDiv = document.getElementById('asr-use-itn-div');
     
     // ITN设置
-    elements.itnFalse = document.getElementById('itn-false');
-    elements.itnTrue = document.getElementById('itn-true');
+    elements.asrItnFalse = document.getElementById('asr-itn-false');
+    elements.asrItnTrue = document.getElementById('asr-itn-true');
     
     // 热词设置
-    elements.varHot = document.getElementById('varHot');
+    elements.asrVarHot = document.getElementById('asr-var-hot');
     
     // 高级设置
-    elements.toggleAdvanced = document.getElementById('toggle-advanced');
-    elements.advancedSettings = document.getElementById('advanced-settings');
+    elements.asrToggleAdvanced = document.getElementById('asr-toggle-advanced');
+    elements.asrAdvancedSettings = document.getElementById('asr-advanced-settings');
     
     // 音量控制
-    elements.thresholdSliderASR = document.getElementById('threshold-slider');
-    elements.thresholdValueDisplay = document.getElementById('threshold-value-display');
-    elements.speakerDetectionToggle = document.getElementById('speaker-detection-toggle');
-    elements.muteDurationSlider = document.getElementById('mute-duration-slider');
-    elements.muteDurationValue = document.getElementById('mute-duration-value');
-    elements.volumeBar = document.getElementById('volume-bar');
-    elements.audioVolumeBar = document.getElementById('audio-volume-bar');
+    // elements.thresholdSliderASR = document.getElementById('threshold-slider');
+    // elements.thresholdValueDisplay = document.getElementById('threshold-value-display');
+    // elements.asrSpeakerDetectionToggle = document.getElementById('asr-speaker-detection-toggle');
+    // elements.asrMuteDurationSlider = document.getElementById('asr-mute-duration-slider');
+    // elements.asrMuteDurationValue = document.getElementById('asr-mute-duration-value');
+    // elements.asrVolumeBar = document.getElementById('asr-volume-bar');
+    // elements.asrAudioVolumeBar = document.getElementById('asr-audio-volume-bar');
     
     // 人脸检测相关元素
     elements.faceDetectionContainer = document.getElementById('face-detection-container');

@@ -2923,7 +2923,7 @@
         }
 
         /* ASR热词输入框 */
-        #varHot {
+        #asr-var-hot {
             width: 100%;
             height: 80px;
             padding: 12px;
@@ -2935,7 +2935,7 @@
             transition: var(--transition);
         }
 
-        #varHot:focus {
+        #asr-var-hot:focus {
             outline: none;
             border-color: var(--primary-color);
             box-shadow: 0 0 0 3px rgba(67, 97, 238, 0.15);
@@ -3001,7 +3001,7 @@
         }
 
         /* 结果显示区域样式 */
-        #varArea {
+        #asrVarArea {
             width: 100%; /* 减去padding的宽度 */
             height: auto;
             padding: 12px;
@@ -4259,7 +4259,7 @@
                         <!-- 结果区域 -->
                         <div class="control-section">
                             <h4 class="asr-title" style="margin-top: 0px;">语音识别结果</h4>
-                            <textarea id="varArea" readonly placeholder="识别结果将显示在这里..."></textarea>
+                            <textarea id="asrVarArea" readonly placeholder="识别结果将显示在这里..."></textarea>
                         </div>
 
                         <!-- 状态提示 -->
@@ -4268,8 +4268,8 @@
                         <!-- 按钮区域 -->
                         <div class="button-group" style="display: flex; justify-content: center; gap: 10px; margin-bottom: 16px;">
                             <button id="asr-btn-connect" class="asr-button" style="background-color: var(--primary-color);">连接</button>
-                            <button id="asr-btn-start" class="asr-button" style="background-color: var(--success-color);">开始</button>
-                            <button id="asr-btn-stop" class="asr-button" style="background-color: var(--warning-color);" disabled>停止</button>
+                            <button id="asr-btn-start" class="asr-button" style="background-color: var(--success-color);">开启</button>
+                            <button id="asr-btn-stop" class="asr-button" style="background-color: var(--warning-color);" disabled>关闭</button>
                         </div>
 
                         <!-- 音频播放器 -->

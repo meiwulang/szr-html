@@ -1,3 +1,18 @@
+import * as storage from './utils/storage.js';
+import * as request from './utils/http.js';
+import { detectDominantColor, rgbToHex, hexToRgb } from './utils/graphics.js';
+import { 
+    pauseRecording,
+    resumeRecording,
+    initRecorder,
+    requestMicrophoneAccess
+} from './utils/recorder.js';
+import { 
+    initDetector, 
+    startDetection, 
+    stopDetection,
+    updateConfig
+} from './utils/speaker-detector.js';
 import { elements, domInit } from './js/core/dom.js'
 const els = elements;
 import WebSocketManager, { 
@@ -6,9 +21,17 @@ import WebSocketManager, {
 } from './utils/websocket.js';
 import * as webrtc from './js/core/webrtc.js';
 import * as webgl from './js/core/webgl.js';
-import * as storage from './utils/storage.js';
-import * as request from './utils/http.js';
-import { detectDominantColor, rgbToHex, hexToRgb } from './utils/graphics.js';
+import { getHotwordsJson } from './js/core/asr.js';
+import { matchWakeWordByPinyin } from './js/core/wake_words.js';
+
+// ASR模块导入
+import { 
+    processASRMessage, 
+    handleFinalASRResult, 
+    initASR, 
+    ASR_EVENTS, 
+    addASREventListener 
+} from './js/core/asr.js';
 
 // 定义连接类型常量
 const CONNECTION_TYPES = {
@@ -22,6 +45,18 @@ let ocConnection = null;
 let dhConnection = null;
 let asrConnection = null;
 
+// 添加全局变量用于ASR句子超时处理
+let lastASRTimestamp = null;
+let currentASRText = '';
+const ASR_SENTENCE_TIMEOUT = 800; // 1500毫秒，即1.5秒
+let asrSentenceTimeoutId = null;
+
+// 扬声器检测相关变量
+let speakerDetectionEnabled = true;
+let wasPausedBySpeaker = false;
+let speakerVolumeThreshold = 5; // 音量阈值
+let speakerHoldTime = 300; // 声音停止后等待恢复的时间(毫秒)
+
 // 全局拖动状态变量
 window.isDragging = false;
 window.activeDragInstanceId = null;
@@ -30,6 +65,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
     //#region 全局初始化
     domInit();
+    initASR();
+    // initializeSpeakerDetector();
+    
     //#endregion
 
     //#region 全局事件监听
@@ -270,7 +308,12 @@ document.addEventListener('DOMContentLoaded', function() {
     // ASR 语音识别相关变量
     var isRecordingPaused = false; // 录音状态控制变量
     var isRec = false; // 定义isRec变量，初始为false
-
+    var isWake = false; // 定义isWake变量，初始为false
+    // 添加唤醒状态超时变量
+    let wakeWordTimeoutId = null;
+    let WAKE_WORD_TIMEOUT = 180000; // 唤醒状态持续时间，60秒
+    let isFileMode = false; // 是否为文件模式
+    
     // 添加音频音量监测变量
     var lastAudioVolumeTime = 0; // 上次检测到高音量的时间
     var lastLowVolumeTime = 0; // 上次检测到低音量的时间
@@ -281,6 +324,7 @@ document.addEventListener('DOMContentLoaded', function() {
     var audioAnalyser = null;
     var audioDataArray = null;
     var isAudioMonitoring = false;
+    var isDHAudioDetecting = false;
 
     // 配置参数
     var micMuteDuration = 3000; // 麦克风静音持续时间(毫秒)
@@ -523,9 +567,18 @@ document.addEventListener('DOMContentLoaded', function() {
             } else if (evt.track.kind === 'audio') {
                 // 处理音频流，应用延迟
                 const audioStream = evt.streams[0];
-                const audioElement = document.getElementById('audio');
-                    // 没有延迟，直接设置音频源
-                    audioElement.srcObject = audioStream;
+                // 没有延迟，直接设置音频源
+                els.audioElement.srcObject = audioStream;
+
+                // 音频流可用后启动扬声器检测
+                initializeSpeakerDetector();
+                startDetection(els.audioElement)
+                    .then(() => {
+                        console.log('开始对扬声器进行检测');
+                    })
+                    .catch(err => {
+                        console.error('启动扬声器检测失败:', err);
+                    });
             }
         });
 
@@ -562,6 +615,16 @@ document.addEventListener('DOMContentLoaded', function() {
         // 连接ASR
         try {
             await connectASRServer();
+            // 在连接成功后，开始检测音频元素声音
+            if (els.audioElement) {
+                startDetection(els.audioElement)
+                    .then(() => {
+                        console.log('开始对扬声器进行检测');
+                    })
+                    .catch(err => {
+                        console.error('启动扬声器检测失败:', err);
+                    });
+            }
         } catch (error) {
             console.error('连接ASR失败:', error);
             showToast('连接ASR失败: ' + error.message, 'error');
@@ -607,6 +670,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // 隐藏canvas
         els.canvas.classList.remove('show');
+
+        // 停止扬声器检测
+        stopDetection();
 
         // 关闭WebRTC连接
         webrtc.closeConnection(pc, els.videoElement, els.audioElement);
@@ -922,7 +988,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         };
                         
                         // 处理文件模式
-                        if (isfilemode) {
+                        if (isFileMode) {
                             request.wav_format = file_ext;
                             if (file_ext == "wav") {
                                 request.wav_format = "PCM";
@@ -931,7 +997,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         }
                         
                         // 热词处理
-                        const hotwords = getHotwords();
+                        const hotwords = getHotwordsJson();
                         if (hotwords != null) {
                             request.hotwords = hotwords;
                         }
@@ -968,7 +1034,113 @@ document.addEventListener('DOMContentLoaded', function() {
                     },
                     onMessage: (data) => {
                         // 处理从服务器接收的消息，也就是ASR的识别结果
-                        msgHandle(data.event);
+                        // 旧代码：msgHandle();
+                        
+                        const asrData = data.data;
+
+                        // 使用新的ASR模块处理消息
+                        const result = processASRMessage(asrData);
+
+                        if (result) {
+                            // 1. 立即更新识别结果显示（没有延迟）
+                            els.asrResultArea.value = result.fullText || result.text || '';
+                            currentASRText = result.text || '';
+                            
+                            // 2. 实时输出识别中的结果（立即反馈）
+                            console.log('ASR实时识别结果:', currentASRText);
+                            
+                            // 3. 用户可能想看到识别到的唤醒词立即高亮显示
+                            if (result.wakeWord) {
+                                // 立即视觉反馈，但不执行动作
+                                els.asrInfoElement.innerHTML = `<span style="color:#06b6d4">检测到唤醒词: ${result.wakeWord.word}</span>`;
+                            }
+                            
+                            // 4. 重置延迟发送逻辑的定时器
+                            if (asrSentenceTimeoutId) {
+                                clearTimeout(asrSentenceTimeoutId);
+                            }
+                            
+                            // 5. 设置新的延迟发送定时器（只影响发送到后端的部分）
+                            asrSentenceTimeoutId = setTimeout(() => {
+                                console.log('开始处理最终结果:', currentASRText);
+                                console.log('结果时间戳:', result.timestamp);
+                                
+                                // 这部分是延迟执行的（向后端发送消息）
+                                handleFinalASRResult(currentASRText, {
+                                    timestamp: result.timestamp,
+                                    mode: result.mode
+                                }, async (asrData) => {
+                                    console.log('ASR结果处理成功:', asrData);
+                                    
+                                    // 判断结果中是否含有唤醒词
+                                    if (result.wakeWord) {
+                                        console.log('检测到唤醒词:', result.wakeWord.word);
+                                        
+                                        // 只有当未唤醒状态时，才发送唤醒词对应的招呼语
+                                        if (!isWake) {
+                                            updateASRStatusHTML(`<span style="color:#06b6d4">✓ 已响应唤醒词: ${result.wakeWord.word}</span>`);
+                                            
+                                            // 设置为唤醒状态
+                                            isWake = true;
+                                            
+                                            // 发送唤醒词对应的内容到后端
+                                            const res = await handleMessageSend(result.wakeWord.value);
+                                            if (res && res.code === 0) {
+                                                console.log('唤醒词响应成功:', res.data);
+                                            } else {
+                                                console.log('唤醒词响应失败:', res.message);
+                                            }
+                                        } else {
+                                            // 已经在唤醒状态，仅重置超时计时器
+                                            updateASRStatusHTML(`<span style="color:#06b6d4">✓ 继续对话中...</span>`);
+                                            const res = await handleMessageSend(result.text);
+                                            if (res && res.code === 0) {
+                                                console.log('唤醒词响应成功:', res.data);
+                                            } else {
+                                                console.log('唤醒词响应失败:', res.message);
+                                            }
+                                        }
+                                        
+                                        // 重置唤醒状态计时器
+                                        resetWakeWordTimeout();
+                                    } else if (isWake) {
+                                        // 已唤醒状态下的普通对话，正常处理ASR结果
+                                        const res = await handleMessageSend(result.text);
+                                        if (res && res.code === 0) {
+                                            console.log('唤醒词响应成功:', res.data);
+                                        } else {
+                                            console.log('唤醒词响应失败:', res.message);
+                                        }
+                                        
+                                        // 重置唤醒状态计时器，延长唤醒状态
+                                        resetWakeWordTimeout();
+                                    } else {
+                                        // 未唤醒状态下的普通对话，不做任何处理
+                                        console.log('未处于唤醒状态，忽略语音输入');
+                                        els.asrInfoElement.innerHTML = `<span style="color:#ff9f1c">⚠️ 请先说唤醒词来开始对话</span>`;
+                                    }
+
+                                    // 重置唤醒状态计时器的函数
+                                    function resetWakeWordTimeout() {
+                                        // 清除现有计时器
+                                        if (wakeWordTimeoutId) {
+                                            clearTimeout(wakeWordTimeoutId);
+                                        }
+                                        
+                                        // 设置新计时器
+                                        wakeWordTimeoutId = setTimeout(() => {
+                                            // 唤醒状态超时
+                                            isWake = false;
+                                            els.asrInfoElement.innerHTML = `<span style="color:#ff9f1c">⚠️ 唤醒状态已超时，请重新唤醒</span>`;
+                                            console.log('唤醒状态已超时');
+                                        }, WAKE_WORD_TIMEOUT);
+                                    }
+                                }, (error) => {
+                                    console.error('ASR结果处理失败:', error);
+                                    els.asrInfoElement.innerHTML = '<span style="color:#f72585">❌ ASR结果处理失败: ' + error.message + '</span>';
+                                });
+                            }, ASR_SENTENCE_TIMEOUT);
+                        }
                     }
                 });
             }
@@ -982,6 +1154,44 @@ document.addEventListener('DOMContentLoaded', function() {
             updateASRStatusHTML('<span style="color: red;">ASR连接失败: ' + (error.message || '未知错误') + '</span>');
             throw error;
         }
+    }
+
+    /**
+     * 获取当前选择的ASR模型模式
+     * @returns {string} ASR模型模式：'2pass', 'online', 或 'offline'
+     */
+    function getAsrMode() {
+        // 检查各个单选按钮的状态
+        if (els.asrTwopassRadio && els.asrTwopassRadio.checked) {
+            return '2pass';
+        } else if (els.asrOnlineRadio && els.asrOnlineRadio.checked) {
+            return 'online';
+        } else if (els.asrOfflineRadio && els.asrOfflineRadio.checked) {
+            return 'offline';
+        }
+        
+        // 默认返回2pass模式
+        return '2pass';
+    }
+
+    /**
+     * 获取是否使用ITN（反向文本归一化）设置
+     * @returns {boolean} 是否使用ITN
+     */
+    function getUseITN() {
+        // 查找ITN相关的单选按钮
+        const itnTrueRadio = document.getElementById('asr-itn-true');
+        const itnFalseRadio = document.getElementById('asr-itn-false');
+        
+        // 检查是否选中了ITN
+        if (itnTrueRadio && itnTrueRadio.checked) {
+            return true;
+        } else if (itnFalseRadio && itnFalseRadio.checked) {
+            return false;
+        }
+        
+        // 默认不使用ITN
+        return false;
     }
 
     // 资源清理函数，在页面卸载前执行
@@ -1058,8 +1268,10 @@ document.addEventListener('DOMContentLoaded', function() {
             const type = messageType;
             const sessionId = els.sessionId;
             
+            // 清空输入框
+            clearInChatMessageInput();
             // 添加消息到聊天窗口
-            // Chat.addChatMessage(message, true, false, 'text');
+            addUserMessage(message);
             
             // 检查是否是控制音乐的命令
             // const stopMusicResult = MusicPlayer.checkAndStopMusic(message, ['暂停音乐', '音乐暂停', '关闭音乐', '音乐关闭']);
@@ -3557,6 +3769,182 @@ document.addEventListener('DOMContentLoaded', function() {
         els.mediaContent.appendChild(uploadZone);
     }
 
+    // ASR录音相关函数实现 
+    /**
+     * 初始化ASR录音器
+     * @returns {Promise<boolean>} 初始化是否成功
+     */
+    async function initASRRecorder() {
+        try {
+            
+            try {
+                // 请求麦克风权限
+                await requestMicrophoneAccess();
+            } catch (micError) {
+                // 麦克风访问失败的特殊处理
+                console.error("麦克风访问失败:", micError);
+                
+                // 根据错误类型提供更具体的提示
+                if (micError.name === "NotFoundError") {
+                    updateASRStatusHTML('<span style="color:#f72585">❌ 找不到麦克风设备，请检查麦克风连接</span>');
+                    throw new Error("未检测到麦克风设备，请确认麦克风已正确连接并启用");
+                } else if (micError.name === "NotAllowedError") {
+                    updateASRStatusHTML('<span style="color:#f72585">❌ 麦克风权限被拒绝，请允许浏览器访问麦克风</span>');
+                    throw new Error("麦克风访问权限被拒绝，请授予浏览器麦克风访问权限");
+                } else if (micError.name === "AbortError") {
+                    updateASRStatusHTML('<span style="color:#f72585">❌ 麦克风可能被其他应用占用</span>');
+                    throw new Error("麦克风可能正被其他应用程序使用");
+                } else {
+                    updateASRStatusHTML(`<span style="color:#f72585">❌ 麦克风访问错误: ${micError.message || micError.name}</span>`);
+                    throw new Error(`麦克风访问失败: ${micError.message || micError.name}`);
+                }
+            }
+            
+            // 初始化录音器
+            const result = initRecorder({
+                type: "pcm",
+                sampleRate: 16000,
+                bitRate: 16,
+                onVolumeChange: (volume) => {
+                    // 更新音量指示器（如有）
+                    updateVolumeIndicator(volume);
+                },
+                onRecordStart: () => {
+                    console.log("ASR录音开始");
+                    updateASRStatusHTML("<span style='color:#2ec4b6'>正在录音...</span>");
+                },
+                onRecordStop: () => {
+                    console.log("ASR录音停止");
+                    updateASRStatusHTML("<span style='color:#ff9f1c'>录音已停止</span>");
+                },
+                onRecordError: (err) => {
+                    console.error("ASR录音错误:", err);
+                    updateASRStatusHTML(`<span style="color:#f72585">❌ 录音错误: ${err.message || '未知错误'}</span>`);
+                },
+                // 添加发送音频数据的回调
+                onSendAudioData: (audioData, duration) => {
+                    if (asrConnection && asrConnection.isConnected()) {
+                        // 发送音频数据到ASR服务器
+                        // console.log("发送音频数据到ASR服务器audioData: ", audioData);
+                        asrConnection.send(audioData); // 发送ArrayBuffer而不是Int16Array
+                        updateASRStatusHTML(`<span style="color:#2ec4b6">语音识别中: ${(duration/1000).toFixed(1)}s</span>`);
+                    }
+                }
+            });
+            
+            if (!result) {
+                updateASRStatusHTML('<span style="color:#f72585">❌ 录音器初始化失败，请检查浏览器音频设置</span>');
+                throw new Error("初始化录音器失败，请检查浏览器音频设置");
+            }
+            
+            console.log("ASR录音器初始化成功");
+            return true;
+        } catch (error) {
+            console.error("初始化ASR录音器失败:", error);
+            throw error; // 直接抛出原始错误，保留完整错误信息和堆栈
+        }
+    }
+    
+    /**
+     * 更新音量指示器
+     * @param {number} volume 音量值（0-1）
+     */
+    function updateVolumeIndicator(volume) {
+        // 如果有音量指示器UI元素，可以在这里更新
+        // 这里可以根据实际情况实现
+        // console.log("当前音量:", Math.round(volume * 100));
+    }
+    
+    /**
+     * 开始ASR录音
+     * @returns {Promise<void>}
+     */
+    async function startASRRecording() {
+        try {
+            // 从utils/recorder.js导入需要的函数
+            const { startRecording } = await import('./utils/recorder.js');
+            
+            // 清空结果区域
+            if (els.asrResultArea) {
+                els.asrResultArea.value = '';
+            }
+            
+            // 开始录音
+            const result = await startRecording();
+            
+            if (!result) {
+                throw new Error("启动录音失败");
+            }
+            
+            console.log("ASR录音开始");
+            return true;
+        } catch (error) {
+            console.error("开始ASR录音失败:", error);
+            throw new Error(`开始录音失败: ${error.message || '未知错误'}`);
+        }
+    }
+    
+    /**
+     * 停止ASR录音
+     * @returns {Promise<void>}
+     */
+    async function stopASRRecording() {
+        try {
+            // 从utils/recorder.js导入需要的函数
+            const { stopRecording } = await import('./utils/recorder.js');
+            
+            // 停止录音
+            const result = await stopRecording();
+            
+            console.log("ASR录音停止");
+            return result;
+        } catch (error) {
+            console.error("停止ASR录音失败:", error);
+            throw new Error(`停止录音失败: ${error.message || '未知错误'}`);
+        }
+    }
+
+    // 初始化扬声器检测器
+    function initializeSpeakerDetector() {
+        initDetector({
+            volumeThreshold: speakerVolumeThreshold,
+            speakingHoldTime: speakerHoldTime,
+            onSpeakingStart: (volume) => {
+                console.log(`检测到扬声器声音 (${volume}%)`);
+                
+                // 如果正在录音且未暂停，则暂停录音
+                if (isRec && !isRecordingPaused && speakerDetectionEnabled) {
+                    try {
+                        pauseRecording();
+                        wasPausedBySpeaker = true;
+                        updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 检测到声音播放，录音已暂停</span>`);
+                    } catch (error) {
+                        console.error('暂停录音失败:', error);
+                    }
+                }
+            },
+            onSpeakingEnd: () => {
+                console.log('扬声器停止发声');
+                
+                // 如果录音是由扬声器检测暂停的，则恢复录音
+                if (isRec && isRecordingPaused && wasPausedBySpeaker && speakerDetectionEnabled) {
+                    try {
+                        resumeRecording();
+                        wasPausedBySpeaker = false;
+                        updateASRStatusHTML(`<span style="color:#06b6d4">✓ 声音播放结束，录音已恢复</span>`);
+                    } catch (error) {
+                        console.error('恢复录音失败:', error);
+                    }
+                }
+            },
+            onError: (error) => {
+                console.error('扬声器检测错误:', error);
+            }
+        });
+        
+        console.log('扬声器检测器初始化完成');
+    }
+
     //#endregion
 
     // 数字人基础板块初始化方法
@@ -4059,10 +4447,6 @@ document.addEventListener('DOMContentLoaded', function() {
             e.preventDefault(); // 阻止默认提交行为
             const res = await handleMessageSend(messageText);
             if (res && res.code === 0) {
-                // 清空输入框
-                clearInSettingMessageInput();
-                // 添加消息到聊天窗口
-                addUserMessage(messageText);
                 messageText = null;
             }
         });
@@ -4072,10 +4456,6 @@ document.addEventListener('DOMContentLoaded', function() {
             e.preventDefault();
             const res = await handleMessageSend(messageText);
             if (res && res.code === 0) {
-                // 清空输入框
-                clearInSettingMessageInput();
-                // 添加消息到聊天窗口
-                addUserMessage(messageText);
                 messageText = null;
             }
         });
@@ -4089,10 +4469,6 @@ document.addEventListener('DOMContentLoaded', function() {
                 e.preventDefault();
                 const res = await handleMessageSend(chatInputValue);
                 if (res && res.code === 0) {
-                    // 清空输入框
-                    clearInChatMessageInput();
-                    // 添加消息到聊天窗口
-                    addUserMessage(chatInputValue);
                     chatInputValue = null;
                 }
             }
@@ -4102,10 +4478,6 @@ document.addEventListener('DOMContentLoaded', function() {
             e.preventDefault();
             const res = await handleMessageSend(chatInputValue);
             if (res && res.code === 0) {
-                // 清空输入框
-                clearInChatMessageInput();
-                // 添加消息到聊天窗口
-                addUserMessage(chatInputValue);
                 chatInputValue = null;
             }
         });
@@ -4394,6 +4766,94 @@ document.addEventListener('DOMContentLoaded', function() {
             dhPreviousSizeAndPosition = resetDigitalHuman();
             console.log("dhPreviousSizeAndPosition:", dhPreviousSizeAndPosition);
         });
+
+        // 高级设置
+        els.asrToggleAdvanced.addEventListener('click', function() {
+            // 切换高级设置区域的显示状态
+            if (els.asrAdvancedSettings.style.display === 'none') {
+                els.asrAdvancedSettings.style.display = 'block';
+                els.asrToggleAdvanced.innerHTML = `
+                    隐藏高级设置
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 8px; vertical-align: text-bottom; transform: rotate(180deg); transition: transform 0.3s ease;">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                `;
+            } else {
+                els.asrAdvancedSettings.style.display = 'none';
+                els.asrToggleAdvanced.innerHTML = `
+                    显示高级设置
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 8px; vertical-align: text-bottom; transition: transform 0.3s ease;">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                `;
+            }
+        });
+
+        // 添加ASR链接按钮
+        els.asrBtnConnect.addEventListener('click', async function() {
+            try {
+                await connectASRServer();
+                updateASRStatusHTML('<span style="color:green">ASR服务连接成功，点击开始按钮开始识别</span>');
+                els.asrBtnStart.disabled = false;
+                els.asrBtnStop.disabled = true;
+                els.asrBtnConnect.disabled = true;
+            } catch (error) {
+                console.error('连接ASR服务器失败:', error);
+                updateASRStatusHTML('<span style="color:red">ASR服务连接失败: ' + error.message + '</span>');
+            }
+        });
+
+        // 添加ASR开始识别按钮
+        els.asrBtnStart.addEventListener('click', async function() {
+            if (!asrConnection || !asrConnection.isConnected()) {
+                updateASRStatusHTML('<span style="color:red">请先连接ASR服务</span>');
+                return;
+            }
+            
+            try {
+                // 初始化录音器
+                const recorder = await initASRRecorder();
+                
+                // 开始录音
+                await startASRRecording();
+                
+                els.asrBtnStart.disabled = true;
+                els.asrBtnStop.disabled = false;
+                updateASRStatusHTML('<span style="color:green">正在录音并识别...</span>');
+            } catch (error) {
+                console.error('启动录音失败:', error);
+                updateASRStatusHTML('<span style="color:red">启动录音失败: ' + error.message + '</span>');
+            }
+        });
+
+        // 添加ASR关闭识别按钮
+        els.asrBtnStop.addEventListener('click', function() {
+            try {
+                stopASRRecording();
+                els.asrBtnStart.disabled = false;
+                els.asrBtnStop.disabled = true;
+                els.asrInfoElement.innerHTML = '<span style="color:#06b6d4">录音已停止</span>';
+            } catch (error) {
+                console.error('停止录音失败:', error);
+                els.asrInfoElement.innerHTML = '<span style="color:red">停止录音失败: ' + error.message + '</span>';
+            }
+        });
+
+        // 在适当位置添加
+        // els.audioElement.addEventListener('playing', () => {
+        //     if (!isDHAudioDetecting) { // 避免重复初始化
+        //         initializeSpeakerDetector();
+        //         startDetection(els.audioElement)
+        //             .then(() => {
+        //                 console.log('开始对扬声器进行检测 - 音频正在播放');
+        //                 isDHAudioDetecting = true;
+        //             })
+        //             .catch(err => {
+        //                 console.error('启动扬声器检测失败:', err);
+        //             });
+        //     }
+        // });
+    
     }
 
     function initializeUI() {
@@ -4413,7 +4873,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // 根据开关状态设置是否显示
             if (performanceMonitorSwitch.checked) {
                 performanceStats.classList.add('visible');
-            } else {
+                    } else {
                 performanceStats.classList.remove('visible');
             }
         }
@@ -5574,7 +6034,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             });
         }
-        return true;
+                    return true;
     };
 
     // 暴露全局添加音乐方法，供外部调用
@@ -6228,6 +6688,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // 添加最后的系统消息
         addSystemMessage(`好好好好好`);
     }
+
 
     // 调用添加示例消息的方法
     // addExampleMessages();

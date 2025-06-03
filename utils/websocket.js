@@ -428,18 +428,31 @@ class WebSocketManager {
      * @returns {boolean} 发送是否成功
      */
     send(data) {
-        if (!this.isConnected()) {
-            this._log('Cannot send data: WebSocket not connected', 'error');
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
             return false;
         }
         
         try {
-            const payload = typeof data === 'string' ? data : JSON.stringify(data);
-            this.ws.send(payload);
-            this._log('Data sent successfully', data);
+            if (data instanceof ArrayBuffer) {
+                // 已经是ArrayBuffer，直接发送
+                this.ws.send(data);
+            } else if (data instanceof Int16Array || 
+                       data instanceof Float32Array || 
+                       data instanceof Uint8Array) {
+                // 类型化数组，发送其底层buffer
+                this.ws.send(data.buffer);
+            } else if (typeof data === 'string') {
+                // 字符串直接发送
+                this.ws.send(data);
+            } else {
+                // 其他对象转为JSON字符串
+                this.ws.send(JSON.stringify(data));
+            }
+            
+            // console.log('数据发送成功', data);
             return true;
         } catch (error) {
-            this._log(`Failed to send data: ${error.message}`, 'error');
+            // console.error('发送数据失败:', error);
             return false;
         }
     }
