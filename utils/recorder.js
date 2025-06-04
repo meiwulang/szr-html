@@ -370,3 +370,19 @@ export function getCurrentRecording() {
     }
   });
 }
+
+/**
+ * 获取当前录音器
+ * @returns {Recorder} 返回当前录音器  
+ */
+export function getRecorder() {
+  return recorder;
+}
+
+/**
+ * 获取当前录音器配置
+ * @returns {Object} 返回当前录音器配置  
+ */
+export function getRecorderConfig() {
+  return recorder.config;
+}

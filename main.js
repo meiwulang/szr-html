@@ -5,7 +5,9 @@ import {
     pauseRecording,
     resumeRecording,
     initRecorder,
-    requestMicrophoneAccess
+    requestMicrophoneAccess,
+    isRecording,
+    isRecordingPaused
 } from './utils/recorder.js';
 import { 
     initDetector, 
@@ -53,8 +55,8 @@ let asrSentenceTimeoutId = null;
 
 // 扬声器检测相关变量
 let speakerDetectionEnabled = true;
-let wasPausedBySpeaker = false;
-let speakerVolumeThreshold = 5; // 音量阈值
+let wasPausedBySpeaker = true; // 是否因检测到扬声器声音而暂停录音
+let speakerVolumeThreshold = 2; // 音量阈值
 let speakerHoldTime = 300; // 声音停止后等待恢复的时间(毫秒)
 
 // 全局拖动状态变量
@@ -306,9 +308,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // let lastUploadedUrl = null;
 
     // ASR 语音识别相关变量
-    var isRecordingPaused = false; // 录音状态控制变量
-    var isRec = false; // 定义isRec变量，初始为false
-    var isWake = false; // 定义isWake变量，初始为false
+    var isWakeUp = false; // 定义isWakeUp变量，初始为false
     // 添加唤醒状态超时变量
     let wakeWordTimeoutId = null;
     let WAKE_WORD_TIMEOUT = 180000; // 唤醒状态持续时间，60秒
@@ -361,7 +361,12 @@ document.addEventListener('DOMContentLoaded', function() {
         };
 
         if (els.useSTUN.checked) {
-            config.iceServers = [{ urls: ['stun:stun.l.google.com:19302'] }];
+            config.iceServers = [{
+                urls: 'turn:110.42.226.136:3478',
+                username: 'geist',
+                credential: 'yjh542',
+                protocol: 'udp' 
+            }];
         }
 
         pc = webrtc.createPeerConnection(config);
@@ -616,15 +621,15 @@ document.addEventListener('DOMContentLoaded', function() {
         try {
             await connectASRServer();
             // 在连接成功后，开始检测音频元素声音
-            if (els.audioElement) {
-                startDetection(els.audioElement)
-                    .then(() => {
-                        console.log('开始对扬声器进行检测');
-                    })
-                    .catch(err => {
-                        console.error('启动扬声器检测失败:', err);
-                    });
-            }
+            // if (els.audioElement) {
+            //     startDetection(els.audioElement)
+            //         .then(() => {
+            //             console.log('开始对扬声器进行检测');
+            //         })
+            //         .catch(err => {
+            //             console.error('启动扬声器检测失败:', err);
+            //         });
+            // }
         } catch (error) {
             console.error('连接ASR失败:', error);
             showToast('连接ASR失败: ' + error.message, 'error');
@@ -1045,6 +1050,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             // 1. 立即更新识别结果显示（没有延迟）
                             els.asrResultArea.value = result.fullText || result.text || '';
                             currentASRText = result.text || '';
+                            currentASRText = currentASRText.replace(/^[\.,。，？！、：；""\s]+/g, '');
                             
                             // 2. 实时输出识别中的结果（立即反馈）
                             console.log('ASR实时识别结果:', currentASRText);
@@ -1077,14 +1083,20 @@ document.addEventListener('DOMContentLoaded', function() {
                                         console.log('检测到唤醒词:', result.wakeWord.word);
                                         
                                         // 只有当未唤醒状态时，才发送唤醒词对应的招呼语
-                                        if (!isWake) {
+                                        if (!isWakeUp) {
                                             updateASRStatusHTML(`<span style="color:#06b6d4">✓ 已响应唤醒词: ${result.wakeWord.word}</span>`);
+                                            // 延迟1s后显示已唤醒
+                                            setTimeout(() => {
+                                                updateASRStatusHTML(`<span style="color:#06b6d4">✓ 数字人已唤醒，请开始对话</span>`);
+                                            }, 1000);
                                             
                                             // 设置为唤醒状态
-                                            isWake = true;
+                                            isWakeUp = true;
                                             
                                             // 发送唤醒词对应的内容到后端
-                                            const res = await handleMessageSend(result.wakeWord.value);
+                                            // const res = await handleMessageSend(result.wakeWord.value + '，' + result.wakeWord.word);
+                                            // 或者直接发送用户原话
+                                            const res = await handleMessageSend(result.text);
                                             if (res && res.code === 0) {
                                                 console.log('唤醒词响应成功:', res.data);
                                             } else {
@@ -1103,7 +1115,7 @@ document.addEventListener('DOMContentLoaded', function() {
                                         
                                         // 重置唤醒状态计时器
                                         resetWakeWordTimeout();
-                                    } else if (isWake) {
+                                    } else if (isWakeUp) {
                                         // 已唤醒状态下的普通对话，正常处理ASR结果
                                         const res = await handleMessageSend(result.text);
                                         if (res && res.code === 0) {
@@ -1130,8 +1142,8 @@ document.addEventListener('DOMContentLoaded', function() {
                                         // 设置新计时器
                                         wakeWordTimeoutId = setTimeout(() => {
                                             // 唤醒状态超时
-                                            isWake = false;
-                                            els.asrInfoElement.innerHTML = `<span style="color:#ff9f1c">⚠️ 唤醒状态已超时，请重新唤醒</span>`;
+                                            isWakeUp = false;
+                                            updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 唤醒状态已超时，请重新唤醒</span>`);
                                             console.log('唤醒状态已超时');
                                         }, WAKE_WORD_TIMEOUT);
                                     }
@@ -1242,6 +1254,7 @@ document.addEventListener('DOMContentLoaded', function() {
         return true;
     }
 
+
     function clearInChatMessageInput() {
         els.chatInput.value = '';
     }
@@ -1268,8 +1281,6 @@ document.addEventListener('DOMContentLoaded', function() {
             const type = messageType;
             const sessionId = els.sessionId;
             
-            // 清空输入框
-            clearInChatMessageInput();
             // 添加消息到聊天窗口
             addUserMessage(message);
             
@@ -1289,6 +1300,15 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    async function setConfig() {
+        const res = await setConfigToServer(els.sessionId, personaText);
+        console.log('提交人设配置后端响应:', res);
+        if (res.code === 0) {
+            showToast('提交成功!');
+        } else {
+            showToast('提交失败: ' + res.message, 'error');
+        }
+    }
     // 发送消息到后端
     async function sendChatMessageToServer(message, type, sessionId, interrupt) {
         const data = await request.httpPost('/human', {
@@ -1313,12 +1333,28 @@ document.addEventListener('DOMContentLoaded', function() {
         // 这里其实可以处理一下data.code
 
         // 清空输入框
-        return data.data; // 返回响应数据，供调用者使用
+        return data; // 返回响应数据，供调用者使用
+    }
+
+    async function setConfigToServer(sessionId, config) {
+        const data = await request.httpPost('/set_config', {
+            sessionid: sessionId,
+            text: config
+        });
+
+        console.log('后端响应:', data);
+
+        return data;
     }
 
     async function getDHPersonaText() {
-        personaText = await getConfigFromServer(els.sessionId);
-        els.configSelect.value = personaText;
+        const res = await getConfigFromServer(els.sessionId);
+        if (res.code === 0) {
+            personaText = res.data;
+            els.configSelect.value = personaText;
+        } else {
+            showToast('获取人设配置失败: ' + res.message, 'error');
+        }
     }
 
     async function submitNbLivePath() {
@@ -3827,7 +3863,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         // 发送音频数据到ASR服务器
                         // console.log("发送音频数据到ASR服务器audioData: ", audioData);
                         asrConnection.send(audioData); // 发送ArrayBuffer而不是Int16Array
-                        updateASRStatusHTML(`<span style="color:#2ec4b6">语音识别中: ${(duration/1000).toFixed(1)}s</span>`);
+                        // updateASRStatusHTML(`<span style="color:#2ec4b6">语音识别中: ${(duration/1000).toFixed(1)}s</span>`);
                     }
                 }
             });
@@ -3910,10 +3946,10 @@ document.addEventListener('DOMContentLoaded', function() {
             volumeThreshold: speakerVolumeThreshold,
             speakingHoldTime: speakerHoldTime,
             onSpeakingStart: (volume) => {
-                console.log(`检测到扬声器声音 (${volume}%)`);
+                console.log(`数字人开始说话 (${volume}%)`);
                 
                 // 如果正在录音且未暂停，则暂停录音
-                if (isRec && !isRecordingPaused && speakerDetectionEnabled) {
+                if (isRecording && !isRecordingPaused && speakerDetectionEnabled) {
                     try {
                         pauseRecording();
                         wasPausedBySpeaker = true;
@@ -3924,10 +3960,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             },
             onSpeakingEnd: () => {
-                console.log('扬声器停止发声');
+                console.log('数字人停止说话');
                 
                 // 如果录音是由扬声器检测暂停的，则恢复录音
-                if (isRec && isRecordingPaused && wasPausedBySpeaker && speakerDetectionEnabled) {
+                if (isRecording && isRecordingPaused && wasPausedBySpeaker && speakerDetectionEnabled) {
                     try {
                         resumeRecording();
                         wasPausedBySpeaker = false;
@@ -4017,6 +4053,12 @@ document.addEventListener('DOMContentLoaded', function() {
         els.configSelect.addEventListener('input', function() {
             // console.log("人设控制输入：", this.value);
             personaText = this.value;
+        });
+
+        els.submitConfigButton.addEventListener('click', function() {
+            console.log("提交人设配置");
+            // 提交人设配置
+            setConfig();
         });
         
         // 添加点击事件使页面获得焦点
@@ -4448,6 +4490,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const res = await handleMessageSend(messageText);
             if (res && res.code === 0) {
                 messageText = null;
+                clearInSettingMessageInput();
             }
         });
 
@@ -4457,6 +4500,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const res = await handleMessageSend(messageText);
             if (res && res.code === 0) {
                 messageText = null;
+                clearInSettingMessageInput();
             }
         });
 
@@ -4470,6 +4514,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 const res = await handleMessageSend(chatInputValue);
                 if (res && res.code === 0) {
                     chatInputValue = null;
+                    clearInChatMessageInput();
                 }
             }
         });
@@ -4479,6 +4524,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const res = await handleMessageSend(chatInputValue);
             if (res && res.code === 0) {
                 chatInputValue = null;
+                clearInChatMessageInput();
             }
         });
 

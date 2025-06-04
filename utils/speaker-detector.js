@@ -96,42 +96,61 @@ export function startDetection(mediaElement = null) {
       
       // 连接音频源
       if (mediaElement) {
-        // 如果提供了媒体元素，只分析该元素的音频
-        audioSource = audioContext.createMediaElementSource(mediaElement);
-        audioSource.connect(audioAnalyser);
-        audioAnalyser.connect(audioContext.destination);
-      } else {
-        // 否则尝试分析系统音频输出
-        navigator.mediaDevices.getUserMedia({ audio: { 
-          mandatory: { 
-            echoCancellation: false,
-            googEchoCancellation: false
-          } 
-        }})
-        .then(stream => {
-          audioSource = audioContext.createMediaStreamSource(stream);
+        try {
+          // 检查媒体元素是否有WebRTC流
+          const isWebRTCStream = mediaElement.srcObject && 
+                               (mediaElement.srcObject instanceof MediaStream);
+          
+          if (isWebRTCStream) {
+            console.log("检测到WebRTC媒体流，使用特殊处理方式");
+            
+            // 为WebRTC流添加必要的属性
+            mediaElement.crossOrigin = "anonymous";
+            
+            // 创建一个新的AudioContext来处理音频
+            // const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            
+            // 尝试使用captureStream API (更现代的方法)
+            if (typeof mediaElement.captureStream === 'function') {
+              console.log("使用captureStream捕获WebRTC音频流");
+              const stream = mediaElement.captureStream();
+              audioSource = audioContext.createMediaStreamSource(stream); // 使用相同的audioContext
+            }
+            // 回退到直接连接媒体元素
+            else {
+              console.log("使用标准方式连接WebRTC音频流");
+              // 降低阈值以提高检测灵敏度
+              volumeThreshold = Math.max(5, volumeThreshold / 2);
+              audioSource = audioContext.createMediaElementSource(mediaElement);
+            }
+          } else {
+            // 标准处理：非WebRTC流
+            console.log("使用标准方式连接媒体元素音频源");
+            audioSource = audioContext.createMediaElementSource(mediaElement);
+          }
+          
+          // 连接到分析器和目标
           audioSource.connect(audioAnalyser);
+          audioAnalyser.connect(audioContext.destination);
           
           // 开始检测
           startAnalysing();
           isDetecting = true;
+          
+          // 设置全局标志，表示扬声器检测已激活
+          window.speakerDetectionActive = true;
+          
           resolve(true);
-        })
-        .catch(err => {
-          console.error("获取音频流失败:", err);
-          if (onError && typeof onError === 'function') {
-            onError("获取音频流失败: " + err.message);
-          }
-          cleanup();
-          reject(err);
-        });
-        return;
+        } catch (mediaError) {
+          console.error("连接媒体元素失败，尝试使用系统音频输入:", mediaError);
+          
+          // 回退到尝试分析系统音频输出
+          fallbackToSystemAudio(resolve, reject);
+        }
+      } else {
+        // 尝试分析系统音频输出
+        fallbackToSystemAudio(resolve, reject);
       }
-      
-      // 开始检测
-      startAnalysing();
-      isDetecting = true;
-      resolve(true);
     } catch (e) {
       console.error("启动扬声器检测失败:", e);
       if (onError && typeof onError === 'function') {
@@ -140,6 +159,39 @@ export function startDetection(mediaElement = null) {
       cleanup();
       reject(e);
     }
+  });
+}
+
+/**
+ * 回退到系统音频检测
+ * @private
+ */
+function fallbackToSystemAudio(resolve, reject) {
+  navigator.mediaDevices.getUserMedia({ 
+    audio: { 
+      mandatory: { 
+        echoCancellation: false,
+        googEchoCancellation: false
+      } 
+    }
+  })
+  .then(stream => {
+    audioSource = audioContext.createMediaStreamSource(stream);
+    audioSource.connect(audioAnalyser);
+    
+    // 开始检测
+    startAnalysing();
+    isDetecting = true;
+    window.speakerDetectionActive = true;
+    resolve(true);
+  })
+  .catch(err => {
+    console.error("获取音频流失败:", err);
+    if (onError && typeof onError === 'function') {
+      onError("获取音频流失败: " + err.message);
+    }
+    cleanup();
+    reject(err);
   });
 }
 
@@ -206,6 +258,7 @@ export function stopDetection() {
   // 重置状态
   isDetecting = false;
   isSpeaking = false;
+  window.speakerDetectionActive = false;
   
   console.log("扬声器检测已停止");
 }
