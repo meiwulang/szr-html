@@ -1,4 +1,5 @@
-import * as storage from './utils/storage.js';
+import { STORAGE_NAMESPACE } from './config.js';
+import { getStorage, setStorage } from './utils/storage.js';
 import * as request from './utils/http.js';
 import { detectDominantColor, rgbToHex, hexToRgb } from './utils/graphics.js';
 import { 
@@ -7,7 +8,9 @@ import {
     initRecorder,
     requestMicrophoneAccess,
     isRecording,
-    isRecordingPaused
+    isRecordingPaused,
+    startRecording,
+    stopRecording
 } from './utils/recorder.js';
 import { 
     initDetector, 
@@ -34,6 +37,21 @@ import {
     ASR_EVENTS, 
     addASREventListener 
 } from './js/core/asr.js';
+
+import { 
+    openCamera,
+    closeCamera,
+    initFaceDetection,
+    startDetectionLoop, 
+    stopFaceDetection,
+    // registerCurrentFace,
+    setDetectionInterval,
+    setVerificationThreshold,
+    clearAllFaceProfiles,
+    faceDetectionConfig,
+    getFaceVerificationStatus,
+    drawFaceDetections
+} from './js/core/face_detection.js';
 
 // 定义连接类型常量
 const CONNECTION_TYPES = {
@@ -68,7 +86,6 @@ document.addEventListener('DOMContentLoaded', function() {
     //#region 全局初始化
     domInit();
     initASR();
-    // initializeSpeakerDetector();
     
     //#endregion
 
@@ -196,9 +213,6 @@ document.addEventListener('DOMContentLoaded', function() {
     let useBehindUi = false;
     let useBehindUiTime = 0;
     let uiHideTimer = null;
-
-    // 人脸识别框相关变量
-    let faceDetectionContainer = null;
 
     // 无人直播相关变量
     let nbLivePath = null;
@@ -329,6 +343,23 @@ document.addEventListener('DOMContentLoaded', function() {
     // 配置参数
     var micMuteDuration = 3000; // 麦克风静音持续时间(毫秒)
     var recoveryCheckInterval = 100; // 恢复检查间隔(毫秒)
+
+    // 人脸识别框相关变量
+    // let useFaceDetection = false;
+
+    // 人脸检测状态变量
+    let faceDetectionEnabled = true;          // 是否启用人脸检测
+    let requireFaceVerification = false;      // 是否需要身份验证
+    let faceDetectionInterval = 150;          // 检测间隔(ms)
+    let faceVerificationThreshold = 0.6;      // 身份验证阈值(0-1之间，越小越严格)
+    let autoSaveProfile = true;              // 是否自动保存人脸特征
+    let displayDetectionBox = true;          // 是否显示人脸框
+    let faceVerificationTimer = null;         // 人脸验证计时器
+    let faceVerificationTimeout = 5000;       // 人脸验证超时时间(毫秒)
+    let lastFaceVerificationResult = null;    // 最后一次人脸验证结果
+    let isFaceVerifying = false;
+
+    let faceDetectionModuleInitialized = false; // 人脸检测模块初始化状态
     
     //#endregion 变量定义结束
     
@@ -576,7 +607,42 @@ document.addEventListener('DOMContentLoaded', function() {
                 els.audioElement.srcObject = audioStream;
 
                 // 音频流可用后启动扬声器检测
-                initializeSpeakerDetector();
+                initDetector({
+                    volumeThreshold: speakerVolumeThreshold,
+                    speakingHoldTime: speakerHoldTime,
+                    onSpeakingStart: (volume) => {
+                        console.log(`数字人开始说话 (${volume}%)`);
+                        
+                        // 如果正在录音且未暂停，则暂停录音
+                        if (isRecording && !isRecordingPaused && speakerDetectionEnabled) {
+                            try {
+                                pauseRecording();
+                                wasPausedBySpeaker = true;
+                                updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 检测到声音播放，录音已暂停</span>`);
+                            } catch (error) {
+                                console.error('暂停录音失败:', error);
+                            }
+                        }
+                    },
+                    onSpeakingEnd: () => {
+                        console.log('数字人停止说话');
+                        
+                        // 如果录音是由扬声器检测暂停的，则恢复录音
+                        if (isRecording && isRecordingPaused && wasPausedBySpeaker && speakerDetectionEnabled) {
+                            try {
+                                resumeRecording();
+                                wasPausedBySpeaker = false;
+                                updateASRStatusHTML(`<span style="color:#06b6d4">✓ 声音播放结束，录音已恢复</span>`);
+                            } catch (error) {
+                                console.error('恢复录音失败:', error);
+                            }
+                        }
+                    },
+                    onError: (error) => {
+                        console.error('扬声器检测错误:', error);
+                    }
+                });
+
                 startDetection(els.audioElement)
                     .then(() => {
                         console.log('开始对扬声器进行检测');
@@ -1143,7 +1209,7 @@ document.addEventListener('DOMContentLoaded', function() {
                                         wakeWordTimeoutId = setTimeout(() => {
                                             // 唤醒状态超时
                                             isWakeUp = false;
-                                            updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 唤醒状态已超时，请重新唤醒</span>`);
+                                            els.asrInfoElement.innerHTML = `<span style="color:#ff9f1c">⚠️ 唤醒状态已超时，请重新唤醒</span>`;
                                             console.log('唤醒状态已超时');
                                         }, WAKE_WORD_TIMEOUT);
                                     }
@@ -3880,6 +3946,73 @@ document.addEventListener('DOMContentLoaded', function() {
             throw error; // 直接抛出原始错误，保留完整错误信息和堆栈
         }
     }
+
+    async function initFaceDetectionModule() {
+        // 初始化人脸检测模块
+        const result = initRecorder({
+            useFaceDetection: faceDetectionEnabled,
+            requireVerification: requireFaceVerification,
+            detectionInterval: faceDetectionInterval,
+            verificationThreshold: faceVerificationThreshold,
+            autoSaveProfile: autoSaveProfile,
+            displayDetectionBox: displayDetectionBox,
+            onFaceDetected: (detectionResult) => {
+                console.log("人脸检测成功:", detectionResult);
+                // 关闭人脸检测框
+                if (!requireFaceVerification) {
+                    hideFaceDetectionBox();
+                }
+            },
+            onFaceVerified: (match) => {
+                console.log(`身份验证成功用户：${match.label}`);
+                // 关闭人脸检测框
+                if (!requireFaceVerification) {
+                    hideFaceDetectionBox();
+                }
+            },
+            onFaceRejected: () => {
+                console.log("身份验证失败");
+                // 更新人脸检测状态
+            },
+            onFaceRegistered: (userFaceData) => {
+                console.log("人脸注册成功:", userFaceData);
+                // 更新人脸检测状态
+            },
+            onCameraOpened: (result) => {
+                console.log("摄像头打开成功:", result);
+                // 更新人脸检测状态
+            },
+            onCameraError: (error) => {
+                console.error("摄像头错误:", error);
+                // 更新人脸检测状态
+            },
+            onDrawDetection: (detectionResult) => {
+                console.log("人脸检测绘制:", detectionResult);
+                // 绘制
+                handleFaceDrawing(detectionResult);
+            },
+            onStatusUpdate: (statusText, type) => {
+                console.log("人脸检测状态更新:", statusText, type);
+                // 更新人脸检测状态
+                updateFaceStatus(statusText, type);
+            },
+            onError: (error) => {
+                console.error("人脸检测错误:", error);
+            },
+            onTimeout: (result) => {
+                console.log("人脸检测超时:", result);
+                // 关闭人脸检测框
+                hideFaceDetectionBox();
+            }
+        });
+
+
+        
+        if (!result) {
+            updateASRStatusHTML('<span style="color:#f72585">❌ 初始化人脸检测模块失败，请检查浏览器音频设置</span>');
+            throw new Error("初始化人脸检测模块失败，请检查浏览器音频设置");
+        }
+    }
     
     /**
      * 更新音量指示器
@@ -3896,10 +4029,7 @@ document.addEventListener('DOMContentLoaded', function() {
      * @returns {Promise<void>}
      */
     async function startASRRecording() {
-        try {
-            // 从utils/recorder.js导入需要的函数
-            const { startRecording } = await import('./utils/recorder.js');
-            
+        try {            
             // 清空结果区域
             if (els.asrResultArea) {
                 els.asrResultArea.value = '';
@@ -3940,45 +4070,181 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
-    // 初始化扬声器检测器
-    function initializeSpeakerDetector() {
-        initDetector({
-            volumeThreshold: speakerVolumeThreshold,
-            speakingHoldTime: speakerHoldTime,
-            onSpeakingStart: (volume) => {
-                console.log(`数字人开始说话 (${volume}%)`);
-                
-                // 如果正在录音且未暂停，则暂停录音
-                if (isRecording && !isRecordingPaused && speakerDetectionEnabled) {
-                    try {
-                        pauseRecording();
-                        wasPausedBySpeaker = true;
-                        updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 检测到声音播放，录音已暂停</span>`);
-                    } catch (error) {
-                        console.error('暂停录音失败:', error);
-                    }
-                }
-            },
-            onSpeakingEnd: () => {
-                console.log('数字人停止说话');
-                
-                // 如果录音是由扬声器检测暂停的，则恢复录音
-                if (isRecording && isRecordingPaused && wasPausedBySpeaker && speakerDetectionEnabled) {
-                    try {
-                        resumeRecording();
-                        wasPausedBySpeaker = false;
-                        updateASRStatusHTML(`<span style="color:#06b6d4">✓ 声音播放结束，录音已恢复</span>`);
-                    } catch (error) {
-                        console.error('恢复录音失败:', error);
-                    }
-                }
-            },
-            onError: (error) => {
-                console.error('扬声器检测错误:', error);
-            }
-        });
+    /**
+     * 初始化人脸检测模块
+     */
+    async function initializeFaceDetectionModule() {
         
-        console.log('扬声器检测器初始化完成');
+    }
+
+    /**
+     * 更新人脸检测状态显示
+     */
+    function updateFaceStatus(text, type) {
+        if (!els.faceStatus) return;
+        
+        els.faceStatus.textContent = text;
+        
+        // 根据状态类型设置颜色
+        switch (type) {
+            case 'success':
+                els.faceStatus.style.backgroundColor = 'rgba(0, 255, 0, 0.5)';
+                break;
+            case 'error':
+                els.faceStatus.style.backgroundColor = 'rgba(255, 0, 0, 0.5)';
+                break;
+            case 'warning':
+                els.faceStatus.style.backgroundColor = 'rgba(255, 165, 0, 0.5)';
+                break;
+            default:
+                els.faceStatus.style.backgroundColor = 'rgba(0, 0, 0, 0.5)';
+        }
+    }
+
+    /**
+     * 处理人脸检测绘制
+     */
+    function handleFaceDrawing(detectionResult) {
+        if (!els.faceCanvas) return;
+        
+        const ctx = els.faceCanvas.getContext('2d');
+        if (!detectionResult) {
+            // 清空canvas
+            ctx.clearRect(0, 0, els.faceCanvas.width, els.faceCanvas.height);
+            return;
+        }
+        
+        // 绘制检测结果
+        drawFaceDetections(els.faceCanvas, detectionResult);
+    }
+
+
+    /**
+     * 保存人脸检测配置
+     */
+    function saveFaceDetectionConfig() {
+        // try {
+        //     const config = {
+        //         useFaceDetection: faceDetectionEnabled,
+        //         requireVerification: requireFaceVerification,
+        //         detectionInterval: faceDetectionInterval,
+        //         verificationThreshold: faceVerificationThreshold
+        //     };
+        //     setStorage(STORAGE_NAMESPACE.FACE_CONFIG, config);
+            
+        //     // 更新模块配置
+        //     setDetectionInterval(faceDetectionInterval);
+        //     setVerificationThreshold(faceVerificationThreshold);
+        // } catch (e) {
+        //     console.error('保存人脸检测配置失败:', e);
+        // }
+    }
+
+    /**
+     * 注册当前人脸
+     */
+    async function handleFaceRegister() {
+        // const profileName = els.faceProfileName ? els.faceProfileName.value.trim() : '';
+        
+        // if (!profileName) {
+        //     showToast('请输入人脸配置文件名称', 'warning');
+        //     return;
+        // }
+        
+        // try {
+        //     const success = await registerCurrentFace(profileName, els.faceVideo);
+        //     if (success) {
+        //         showToast(`已成功注册人脸: ${profileName}`, 'success');
+                
+        //         // 关闭对话框
+        //         if (els.faceRegisterDialog) {
+        //             els.faceRegisterDialog.style.display = 'none';
+        //         }
+                
+        //         // 清空输入
+        //         if (els.faceProfileName) {
+        //             els.faceProfileName.value = '';
+        //         }
+        //     } else {
+        //         showToast('注册失败，请确保摄像头可见您的脸部', 'error');
+        //     }
+        // } catch (error) {
+        //     console.error('注册人脸失败:', error);
+        //     showToast('注册失败: ' + error.message, 'error');
+        // }
+    }
+
+    /**
+     * 显示人脸检测框
+     * @returns {Promise<boolean>} 显示是否成功
+     */
+    async function showFaceDetectionBox() {
+        try {
+            // 打开摄像头
+            const stream = await openCamera();
+            if (!stream) return false;
+            
+            // 将视频流设置到视频元素
+            if (els.faceVideo) {
+                els.faceVideo.srcObject = stream;
+                
+                // 等待视频元数据加载
+                await new Promise(resolve => {
+                    els.faceVideo.onloadedmetadata = resolve;
+                });
+                
+                // 开始播放视频
+                await els.faceVideo.play();
+            }
+            
+            // 显示检测框
+            if (els.faceDetectionContainer) {
+                els.faceDetectionContainer.style.display = 'block';
+            }
+            
+            // 更新配置
+            faceDetectionConfig.displayDetectionBox = true;
+            saveFaceDetectionConfig();
+            
+            // 更新ASR状态
+            updateASRStatusHTML(`<span style="color:#06b6d4">⏱️ 正在进行人脸验证，请看向摄像头...</span>`);
+            
+            return true;
+        } catch (error) {
+            console.error('显示人脸检测框失败:', error);
+            updateASRStatusHTML(`<span style="color:#ef4444">❌ 显示人脸检测框失败</span>`);
+            return false;
+        }
+    }
+
+    /**
+     * 隐藏人脸检测框
+     */
+    function hideFaceDetectionBox() {
+        // 停止检测
+        stopFaceDetection();
+        
+        // 隐藏容器
+        if (els.faceDetectionContainer) {
+            els.faceDetectionContainer.style.display = 'none';
+        }
+        
+        // 关闭摄像头
+        closeCamera();
+        
+        // 更新状态
+        faceDetectionConfig.displayDetectionBox = false;
+        saveFaceDetectionConfig();
+    }
+
+    /**
+     * 清除所有人脸数据
+     */
+    function clearFaceProfiles() {
+        if (confirm('确定要清除所有已保存的人脸数据吗？此操作不可恢复。')) {
+            clearAllFaceProfiles();
+            showToast('已清除所有人脸数据', 'success');
+        }
     }
 
     //#endregion
@@ -4456,7 +4722,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 els.connectWSButton.style.display = 'none';
                 els.disconWsButton.style.display = 'block';
                 showToast('OC服务器连接成功');
-            } catch (error) {
+        } catch (error) {
                 console.error('连接OC服务器失败:', error);
                 showToast('连接OC服务器失败: ' + error.message, 'error');
             }
@@ -4885,20 +5151,56 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
 
-        // 在适当位置添加
-        // els.audioElement.addEventListener('playing', () => {
-        //     if (!isDHAudioDetecting) { // 避免重复初始化
-        //         initializeSpeakerDetector();
-        //         startDetection(els.audioElement)
-        //             .then(() => {
-        //                 console.log('开始对扬声器进行检测 - 音频正在播放');
-        //                 isDHAudioDetecting = true;
-        //             })
-        //             .catch(err => {
-        //                 console.error('启动扬声器检测失败:', err);
-        //             });
-        //     }
-        // });
+        // 人脸检测相关事件绑定
+        els.faceDetectionToggle.addEventListener('change', function() {
+            console.log("faceDetectionToggle 事件触发");
+            faceDetectionEnabled = this.checked;
+            if (faceDetectionEnabled && !faceDetectionModuleInitialized) {
+                initFaceDetectionModule();
+                faceDetectionModuleInitialized = true;
+            }
+            saveFaceDetectionConfig();
+            showToast(`人脸检测已${faceDetectionEnabled ? '开启' : '关闭'}`, 
+                faceDetectionEnabled ? 'success' : 'info');
+        });
+
+        // 人脸验证开关
+        els.faceVerificationToggle.addEventListener('change', function() {
+            requireFaceVerification = this.checked;
+            saveFaceDetectionConfig();
+            showToast(`人脸身份验证已${requireFaceVerification ? '开启' : '关闭'}`, 
+                requireFaceVerification ? 'success' : 'info');
+        });
+
+        // 人脸检测间隔滑块
+        els.faceDetectionInterval.addEventListener('input', function() {
+            const value = parseInt(this.value);
+            els.faceDetectionIntervalValue.textContent = `${value} ms`;
+            faceDetectionInterval = value;
+            setDetectionInterval(value);
+            saveFaceDetectionConfig();
+        });
+
+        // 人脸验证阈值滑块
+        els.faceVerificationThreshold.addEventListener('input', function() {
+            const value = parseFloat(this.value);
+            els.faceVerificationThresholdValue.textContent = value.toFixed(2);
+            faceVerificationThreshold = value;
+            setVerificationThreshold(value);
+            saveFaceDetectionConfig();
+        });
+
+        // 关闭人脸检测框按钮
+        els.faceCloseBtn.addEventListener('click', function() {
+            stopFaceDetection();
+            hideFaceDetectionBox();
+            isFaceVerifying = false;
+        });
+
+        // 注册人脸按钮
+        els.faceRegisterBtn.addEventListener('click', function() {
+            showFaceRegisterDialog();
+        });
     
     }
 
@@ -4940,6 +5242,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // 初始化背景图为第一个预设背景
         if (els.bgPresetItems.length > 0) {
             els.bgPresetItems[0].click();
+            console.log("初始化背景图为第一个预设背景");
         }
     }
 

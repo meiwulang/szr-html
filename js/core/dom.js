@@ -102,6 +102,30 @@ function cacheElements() {
     elements.faceVideo = document.getElementById('face-video');
     elements.faceCanvas = document.getElementById('face-canvas');
     elements.faceStatus = document.getElementById('face-status');
+    elements.faceControls = document.getElementById('face-controls');
+    elements.faceCloseBtn = document.getElementById('face-close-btn');
+    elements.faceRegisterBtn = document.getElementById('face-register-btn');
+    
+    // 人脸检测设置
+    elements.faceDetectionToggle = document.getElementById('face-detection-toggle');
+    elements.faceAdvancedSettings = document.getElementById('face-advanced-settings');
+    elements.faceVerificationToggle = document.getElementById('face-verification-toggle');
+    elements.faceDetectionInterval = document.getElementById('face-detection-interval');
+    elements.faceDetectionIntervalValue = document.getElementById('face-detection-interval-value');
+    elements.faceVerificationThreshold = document.getElementById('face-verification-threshold');
+    elements.faceVerificationThresholdValue = document.getElementById('face-verification-threshold-value');
+    elements.faceClearProfilesBtn = document.getElementById('face-clear-profiles-btn');
+    
+    // 人脸注册对话框
+    elements.faceRegisterDialog = document.getElementById('face-register-dialog');
+    elements.faceRegisterClose = document.getElementById('face-register-close');
+    elements.faceRegisterPreview = document.getElementById('face-register-preview');
+    elements.faceRegisterVideo = document.getElementById('face-register-video');
+    elements.faceRegisterCanvas = document.getElementById('face-register-canvas');
+    elements.faceRegisterStatus = document.getElementById('face-register-status');
+    elements.faceProfileName = document.getElementById('face-profile-name');
+    elements.faceRegisterCancel = document.getElementById('face-register-cancel');
+    elements.faceRegisterConfirm = document.getElementById('face-register-confirm');
     
     // ----- 一、界面直接元素 -----
     // --- (1) 数字人画板元素

@@ -18,3 +18,8 @@ window.wsProtocol = window.protocol === 'https' ? 'wss' : 'ws';
 console.log('协议:', window.protocol);
 console.log('主机地址:', window.host);
 console.log('WebSocket 协议:', window.wsProtocol);
+
+export const STORAGE_NAMESPACE = {
+    FACE_CONFIG: 'digitalHuman:face:config',
+    FACE_PROFILES: 'digitalHuman:face:profiles'
+};

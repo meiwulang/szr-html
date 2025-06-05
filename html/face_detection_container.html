@@ -1,0 +1,64 @@
+<!-- 人脸检测摄像头容器 -->
+<div id="face-detection-container" style="display:none; position: fixed; top: 20px; right: 20px; z-index: 1010; background: rgba(0,0,0,0.6); border-radius: 8px; overflow: hidden; box-shadow: 0 4px 15px rgba(0,0,0,0.3);">
+    <video id="face-video" width="320" height="240" autoplay muted style="transform: scaleX(-1);"></video>
+    <canvas id="face-canvas" width="320" height="240" style="position: absolute; top: 0; left: 0; transform: scaleX(-1);"></canvas>
+    <div id="face-status" style="position: absolute; bottom: 10px; left: 10px; color: white; font-size: 14px; background: rgba(0,0,0,0.5); padding: 5px 10px; border-radius: 4px;">等待检测...</div>
+    <div id="face-controls" style="position: absolute; top: 10px; right: 10px; display: flex; gap: 5px;">
+        <button id="face-register-btn" style="background: #4CAF50; color: white; border: none; border-radius: 4px; padding: 4px 8px; font-size: 12px; cursor: pointer; display: none;">注册</button>
+        <button id="face-close-btn" style="background: #f44336; color: white; border: none; border-radius: 4px; padding: 4px 8px; font-size: 12px; cursor: pointer;">关闭</button>
+    </div>
+</div>
+
+<!-- 人脸设置面板（可集成在设置页面内） -->
+<div id="face-settings-panel" style="display: none;">
+    <div class="settings-section">
+        <h3>人脸检测设置</h3>
+        <div class="setting-item">
+            <label for="face-detection-toggle">启用人脸检测</label>
+            <div class="switch">
+                <input type="checkbox" id="face-detection-toggle" checked>
+                <span class="slider"></span>
+            </div>
+        </div>
+        <div class="setting-item">
+            <label for="face-verification-toggle">需要身份验证</label>
+            <div class="switch">
+                <input type="checkbox" id="face-verification-toggle">
+                <span class="slider"></span>
+            </div>
+        </div>
+        <div class="setting-item">
+            <label for="face-auto-save-toggle">自动注册新面孔</label>
+            <div class="switch">
+                <input type="checkbox" id="face-auto-save-toggle" checked>
+                <span class="slider"></span>
+            </div>
+        </div>
+        <div class="setting-item">
+            <label for="face-detection-interval">检测间隔 (毫秒)</label>
+            <input type="range" id="face-detection-interval" min="100" max="1000" step="50" value="150">
+            <span id="face-detection-interval-value">150 ms</span>
+        </div>
+        <div class="setting-item">
+            <label for="face-verification-threshold">识别精度 (越小越严格)</label>
+            <input type="range" id="face-verification-threshold" min="0.1" max="0.9" step="0.05" value="0.6">
+            <span id="face-verification-threshold-value">0.6</span>
+        </div>
+        <div class="setting-item">
+            <button id="face-clear-profiles-btn" class="danger-btn">清除所有人脸数据</button>
+        </div>
+    </div>
+</div>
+
+<!-- 添加用户名对话框 -->
+<div id="face-register-dialog" class="dialog" style="display: none;">
+    <div class="dialog-content">
+        <h3>注册新用户</h3>
+        <p>为检测到的人脸添加一个名称：</p>
+        <input type="text" id="face-user-name" placeholder="输入用户名">
+        <div class="dialog-buttons">
+            <button id="face-register-cancel" class="cancel-btn">取消</button>
+            <button id="face-register-confirm" class="confirm-btn">确认</button>
+        </div>
+    </div>
+</div> 
