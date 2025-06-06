@@ -50,7 +50,8 @@ import {
     clearAllFaceProfiles,
     faceDetectionConfig,
     getFaceVerificationStatus,
-    drawFaceDetections
+    drawFaceDetections,
+    reloadFaceProfiles
 } from './js/core/face_detection.js';
 
 // 定义连接类型常量
@@ -353,7 +354,6 @@ document.addEventListener('DOMContentLoaded', function() {
     let faceDetectionInterval = 150;          // 检测间隔(ms)
     let faceVerificationThreshold = 0.6;      // 身份验证阈值(0-1之间，越小越严格)
     let autoSaveProfile = true;              // 是否自动保存人脸特征
-    let displayDetectionBox = true;          // 是否显示人脸框
     let faceVerificationTimer = null;         // 人脸验证计时器
     let faceVerificationTimeout = 5000;       // 人脸验证超时时间(毫秒)
     let lastFaceVerificationResult = null;    // 最后一次人脸验证结果
@@ -1045,7 +1045,6 @@ document.addEventListener('DOMContentLoaded', function() {
                     onConnected: (data) => {
                         console.log('ASR连接成功:', data);
                         updateASRStatusHTML('<span style="color: green;">ASR 语音识别服务连接成功...</span>');
-                
                         
                         // 发送初始化请求
                         var chunk_size = new Array(5, 10, 5);
@@ -1148,16 +1147,21 @@ document.addEventListener('DOMContentLoaded', function() {
                                     if (result.wakeWord) {
                                         console.log('检测到唤醒词:', result.wakeWord.word);
                                         
+                                        updateASRStatusHTML(`<span style="color:#06b6d4">✓ 已响应唤醒词: ${result.wakeWord.word}</span>`);
+                                        
                                         // 只有当未唤醒状态时，才发送唤醒词对应的招呼语
                                         if (!isWakeUp) {
-                                            updateASRStatusHTML(`<span style="color:#06b6d4">✓ 已响应唤醒词: ${result.wakeWord.word}</span>`);
-                                            // 延迟1s后显示已唤醒
-                                            setTimeout(() => {
-                                                updateASRStatusHTML(`<span style="color:#06b6d4">✓ 数字人已唤醒，请开始对话</span>`);
-                                            }, 1000);
                                             
-                                            // 设置为唤醒状态
-                                            isWakeUp = true;
+                                            // 启动人脸检测循环验证
+                                            if (els.faceVideo && els.faceCanvas) {
+                                                // 显示人脸检测容器
+                                                if (els.faceDetectionContainer) {
+                                                    els.faceDetectionContainer.style.display = 'block';
+                                                }
+                                                openFaceDetection();
+                                            }
+
+                                            // 设置为唤醒状态，被搬到initFaceDetectionModule()中
                                             
                                             // 发送唤醒词对应的内容到后端
                                             // const res = await handleMessageSend(result.wakeWord.value + '，' + result.wakeWord.word);
@@ -1171,16 +1175,20 @@ document.addEventListener('DOMContentLoaded', function() {
                                         } else {
                                             // 已经在唤醒状态，仅重置超时计时器
                                             updateASRStatusHTML(`<span style="color:#06b6d4">✓ 继续对话中...</span>`);
-                                            const res = await handleMessageSend(result.text);
-                                            if (res && res.code === 0) {
-                                                console.log('唤醒词响应成功:', res.data);
-                                            } else {
-                                                console.log('唤醒词响应失败:', res.message);
-                                            }
+                                        }
+
+                                        
+                                        
+                                        const res = await handleMessageSend(result.text);
+                                        if (res && res.code === 0) {
+                                            console.log('唤醒词响应成功:', res.data);
+                                        } else {
+                                            console.log('唤醒词响应失败:', res.message);
                                         }
                                         
                                         // 重置唤醒状态计时器
                                         resetWakeWordTimeout();
+                                    // 如果在唤醒状态，
                                     } else if (isWakeUp) {
                                         // 已唤醒状态下的普通对话，正常处理ASR结果
                                         const res = await handleMessageSend(result.text);
@@ -1211,6 +1219,10 @@ document.addEventListener('DOMContentLoaded', function() {
                                             isWakeUp = false;
                                             els.asrInfoElement.innerHTML = `<span style="color:#ff9f1c">⚠️ 唤醒状态已超时，请重新唤醒</span>`;
                                             console.log('唤醒状态已超时');
+                                            
+                                            closeFaceDetection();
+
+                                            els.faceDetectionContainer.style.display = 'none';
                                         }, WAKE_WORD_TIMEOUT);
                                     }
                                 }, (error) => {
@@ -3947,71 +3959,89 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
-    async function initFaceDetectionModule() {
-        // 初始化人脸检测模块
-        const result = initRecorder({
-            useFaceDetection: faceDetectionEnabled,
-            requireVerification: requireFaceVerification,
-            detectionInterval: faceDetectionInterval,
-            verificationThreshold: faceVerificationThreshold,
-            autoSaveProfile: autoSaveProfile,
-            displayDetectionBox: displayDetectionBox,
-            onFaceDetected: (detectionResult) => {
-                console.log("人脸检测成功:", detectionResult);
-                // 关闭人脸检测框
-                if (!requireFaceVerification) {
-                    hideFaceDetectionBox();
+    async function initFaceDetectionModule() { 
+        reloadFaceProfiles();
+
+        if (faceDetectionEnabled && !faceDetectionModuleInitialized) {
+            // 初始化人脸检测模块
+            const result = initFaceDetection({
+                useFaceDetection: faceDetectionEnabled,
+                requireVerification: requireFaceVerification,
+                detectionInterval: faceDetectionInterval,
+                verificationThreshold: faceVerificationThreshold,
+                autoSaveProfile: autoSaveProfile,
+                onFaceDetected: (detectionResult) => {
+                    console.log("人脸检测成功:", detectionResult);
+                    // 关闭人脸检测框
+                    if (!requireFaceVerification) {
+                        closeFaceDetection();
+                    }
+                    // 延迟1s后显示已唤醒
+                    setTimeout(() => {
+                        updateASRStatusHTML(`<span style="color:#06b6d4">✓ 数字人已唤醒，请开始对话</span>`);
+                    }, 1000);
+
+                    isWakeUp = true;
+                },
+                onFaceVerified: (match) => {
+                    console.log(`身份验证成功用户：${match.label}`);
+                    // 关闭人脸检测框
+                    if (!requireFaceVerification) {
+                        closeFaceDetection();
+                    }
+                    updateASRStatusHTML(`<span style="color:#06b6d4">✓ 已响应唤醒词: ${result.wakeWord.word}</span>`);
+                    // 延迟1s后显示已唤醒
+                    setTimeout(() => {
+                        updateASRStatusHTML(`<span style="color:#06b6d4">✓ 数字人已唤醒，请开始对话</span>`);
+                    }, 1000);
+
+                    isWakeUp = true;
+                },
+                onFaceRejected: () => {
+                    console.log("身份验证失败");
+                    // 更新人脸检测状态
+                },
+                onFaceRegistered: (userFaceData) => {
+                    console.log("人脸注册成功:", userFaceData);
+                    // 更新人脸检测状态
+                },
+                onCameraOpened: (result) => {
+                    console.log("摄像头打开成功:", result);
+                    // 更新人脸检测状态
+                },
+                onCameraError: (error) => {
+                    console.error("摄像头错误:", error);
+                    // 更新人脸检测状态
+                },
+                onDrawDetection: (detectionResult) => {
+                    if (detectionResult) {
+                        console.log("人脸检测绘制:", detectionResult);
+                    }
+                    // 为空也绘制，作为清除绘制
+                    handleFaceDrawing(detectionResult);
+                },
+                onStatusUpdate: (statusText, type) => {
+                    console.log("人脸检测状态更新:", statusText, type);
+                    // 更新人脸检测状态
+                    updateFaceStatus(statusText, type);
+                },
+                onError: (error) => {
+                    console.error("人脸检测错误:", error);
+                },
+                onTimeout: (result) => {
+                    console.log("人脸检测超时:", result);
+                    // 关闭人脸检测框
+                    closeFaceDetection();
                 }
-            },
-            onFaceVerified: (match) => {
-                console.log(`身份验证成功用户：${match.label}`);
-                // 关闭人脸检测框
-                if (!requireFaceVerification) {
-                    hideFaceDetectionBox();
-                }
-            },
-            onFaceRejected: () => {
-                console.log("身份验证失败");
-                // 更新人脸检测状态
-            },
-            onFaceRegistered: (userFaceData) => {
-                console.log("人脸注册成功:", userFaceData);
-                // 更新人脸检测状态
-            },
-            onCameraOpened: (result) => {
-                console.log("摄像头打开成功:", result);
-                // 更新人脸检测状态
-            },
-            onCameraError: (error) => {
-                console.error("摄像头错误:", error);
-                // 更新人脸检测状态
-            },
-            onDrawDetection: (detectionResult) => {
-                console.log("人脸检测绘制:", detectionResult);
-                // 绘制
-                handleFaceDrawing(detectionResult);
-            },
-            onStatusUpdate: (statusText, type) => {
-                console.log("人脸检测状态更新:", statusText, type);
-                // 更新人脸检测状态
-                updateFaceStatus(statusText, type);
-            },
-            onError: (error) => {
-                console.error("人脸检测错误:", error);
-            },
-            onTimeout: (result) => {
-                console.log("人脸检测超时:", result);
-                // 关闭人脸检测框
-                hideFaceDetectionBox();
+            });
+            
+            if (!result) {
+                updateASRStatusHTML('<span style="color:#f72585">❌ 初始化人脸检测模块失败，请检查浏览器音频设置</span>');
+                throw new Error("初始化人脸检测模块失败，请检查浏览器音频设置");
             }
-        });
-
-
-        
-        if (!result) {
-            updateASRStatusHTML('<span style="color:#f72585">❌ 初始化人脸检测模块失败，请检查浏览器音频设置</span>');
-            throw new Error("初始化人脸检测模块失败，请检查浏览器音频设置");
+            faceDetectionModuleInitialized = true;
         }
+        
     }
     
     /**
@@ -4107,11 +4137,19 @@ document.addEventListener('DOMContentLoaded', function() {
     function handleFaceDrawing(detectionResult) {
         if (!els.faceCanvas) return;
         
-        const ctx = els.faceCanvas.getContext('2d');
-        if (!detectionResult) {
-            // 清空canvas
-            ctx.clearRect(0, 0, els.faceCanvas.width, els.faceCanvas.height);
-            return;
+        // 确保视频和画布尺寸匹配
+        if (els.faceVideo && els.faceCanvas) {
+            // 获取视频的实际显示尺寸
+            const videoRect = els.faceVideo.getBoundingClientRect();
+            
+            // 设置画布的显示尺寸与视频相同
+            els.faceCanvas.style.width = `${videoRect.width}px`;
+            els.faceCanvas.style.height = `${videoRect.height}px`;
+            
+            // 确保画布与视频元素完全重叠
+            els.faceCanvas.style.position = 'absolute';
+            els.faceCanvas.style.top = '0';
+            els.faceCanvas.style.left = '0';
         }
         
         // 绘制检测结果
@@ -4175,13 +4213,13 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     /**
-     * 显示人脸检测框
+     * 打开人脸检测框
      * @returns {Promise<boolean>} 显示是否成功
      */
-    async function showFaceDetectionBox() {
+    async function openFaceDetection() {
         try {
             // 打开摄像头
-            const stream = await openCamera();
+            const stream = await openCamera(els.faceVideo);
             if (!stream) return false;
             
             // 将视频流设置到视频元素
@@ -4197,18 +4235,22 @@ document.addEventListener('DOMContentLoaded', function() {
                 await els.faceVideo.play();
             }
             
-            // 显示检测框
-            if (els.faceDetectionContainer) {
-                els.faceDetectionContainer.style.display = 'block';
-            }
+
+            // 确保使用正确的验证设置
+            // 在唤醒流程中，我们需要进行身份验证，无论全局设置如何
+            startDetectionLoop(els.faceVideo, requireFaceVerification, 30000);
             
             // 更新配置
-            faceDetectionConfig.displayDetectionBox = true;
             saveFaceDetectionConfig();
             
             // 更新ASR状态
             updateASRStatusHTML(`<span style="color:#06b6d4">⏱️ 正在进行人脸验证，请看向摄像头...</span>`);
             
+            // 显示检测框
+            if (els.faceDetectionContainer) {
+                els.faceDetectionContainer.style.display = 'block';
+            }
+
             return true;
         } catch (error) {
             console.error('显示人脸检测框失败:', error);
@@ -4220,21 +4262,22 @@ document.addEventListener('DOMContentLoaded', function() {
     /**
      * 隐藏人脸检测框
      */
-    function hideFaceDetectionBox() {
-        // 停止检测
-        stopFaceDetection();
+    function closeFaceDetection(timeOut = 1000) {
+        // 延迟关闭
+        setTimeout(() => {
+            // 隐藏容器
+            if (els.faceDetectionContainer) {
+                els.faceDetectionContainer.style.display = 'none';
+            }
         
-        // 隐藏容器
-        if (els.faceDetectionContainer) {
-            els.faceDetectionContainer.style.display = 'none';
-        }
-        
-        // 关闭摄像头
-        closeCamera();
-        
-        // 更新状态
-        faceDetectionConfig.displayDetectionBox = false;
-        saveFaceDetectionConfig();
+            // 停止检测
+            stopFaceDetection();
+            
+            // 关闭摄像头
+            closeCamera();
+            
+            saveFaceDetectionConfig();
+        }, timeOut);
     }
 
     /**
@@ -4254,6 +4297,7 @@ document.addEventListener('DOMContentLoaded', function() {
         initializeDHVariables();
         addSystemEventListener();
         initializeUI();
+        initFaceDetectionModule();
     }
 
     function initializeDHVariables() {
@@ -5155,10 +5199,10 @@ document.addEventListener('DOMContentLoaded', function() {
         els.faceDetectionToggle.addEventListener('change', function() {
             console.log("faceDetectionToggle 事件触发");
             faceDetectionEnabled = this.checked;
-            if (faceDetectionEnabled && !faceDetectionModuleInitialized) {
-                initFaceDetectionModule();
-                faceDetectionModuleInitialized = true;
-            }
+            // if (faceDetectionEnabled && !faceDetectionModuleInitialized) {
+            //     initFaceDetectionModule();
+            //     faceDetectionModuleInitialized = true;
+            // }
             saveFaceDetectionConfig();
             showToast(`人脸检测已${faceDetectionEnabled ? '开启' : '关闭'}`, 
                 faceDetectionEnabled ? 'success' : 'info');
@@ -5192,8 +5236,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // 关闭人脸检测框按钮
         els.faceCloseBtn.addEventListener('click', function() {
-            stopFaceDetection();
-            hideFaceDetectionBox();
+            // stopFaceDetection();
+            closeFaceDetection();
             isFaceVerifying = false;
         });
 

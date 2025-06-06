@@ -22,13 +22,12 @@ const STORAGE_NAMESPACE = {
 };
 
 // 人脸检测配置参数
-export const faceDetectionConfig = {
+export let faceDetectionConfig = {
     useFaceDetection: true,         // 是否开启人脸检测
     requireVerification: false,     // 是否需要身份验证
     detectionInterval: 150,         // 检测间隔(ms)
     verificationThreshold: 0.6,     // 身份验证阈值(0-1之间，越小越严格)
     autoSaveProfile: true,          // 是否自动保存人脸特征
-    displayDetectionBox: false      // 是否显示人脸框
 };
 
 // 人脸检测运行时状态
@@ -66,7 +65,6 @@ export async function initFaceDetection(options = {}) {
         detectionInterval: options.detectionInterval || 150,         // 检测间隔(ms)
         verificationThreshold: options.verificationThreshold || 0.6,     // 身份验证阈值(0-1之间，越小越严格)
         autoSaveProfile: options.autoSaveProfile || true,          // 是否自动保存人脸特征
-        displayDetectionBox: options.displayDetectionBox || false      // 是否显示人脸框
     };
     
     try {
@@ -108,16 +106,23 @@ export async function initFaceDetection(options = {}) {
 
 /**
  * 打开摄像头
+ * @param {HTMLVideoElement} videoElement 视频元素
  * @returns {Promise<MediaStream>} 摄像头媒体流
  */
-export async function openCamera() {
+export async function openCamera(videoElement) {
     try {
         if (!cameraStream) {
+            // 获取视频元素的尺寸
+            const width = videoElement ? (videoElement.width || videoElement.clientWidth || 320) : 320;
+            const height = videoElement ? (videoElement.height || videoElement.clientHeight || 240) : 240;
+            
+            console.log(`请求摄像头分辨率: ${width}x${height}`);
+            
             // 请求摄像头权限
             const stream = await navigator.mediaDevices.getUserMedia({ 
                 video: {
-                    width: { ideal: 640 },
-                    height: { ideal: 480 },
+                    width: { ideal: width },
+                    height: { ideal: height },
                     facingMode: 'user'
                 }
             });
@@ -193,8 +198,21 @@ export async function detectOneFace(videoElement) {
             withDescriptors: faceDetectionConfig.requireVerification // 只在需要身份验证时获取描述符
         };
         
+        // 获取视频的实际尺寸
+        const videoWidth = videoElement.videoWidth || videoElement.clientWidth || 320;
+        const videoHeight = videoElement.videoHeight || videoElement.clientHeight || 240;
+        
         // 执行检测
         const detectionResult = await detectFace(videoElement, options);
+        
+        // 确保检测结果包含正确的视频尺寸
+        if (detectionResult) {
+            detectionResult.dimensions = {
+                width: videoWidth,
+                height: videoHeight
+            };
+        }
+        
         lastDetectionResult = detectionResult;
         
         if (detectionResult && detectionResult.detections.length > 0) {
@@ -236,19 +254,40 @@ export async function detectOneFace(videoElement) {
                         try {
                             const userId = 'user_' + new Date().getTime();
                             const label = '未命名用户';
+                            
+                            // 添加人脸特征
                             addFaceProfile(userId, label, firstFace.descriptor);
+                            
+                            // 重新加载人脸特征数据，确保新添加的特征可用于后续验证
+                            loadFaceProfiles();
+                            
+                            // 设置验证状态
                             verifiedUser = userId;
                             
                             updateStatus('已自动注册新用户', 'warning');
+
+                            const match = {
+                                userId: userId,
+                                label: label
+                            };
                             
+                            // 触发注册回调
                             if (onFaceRegistered) {
-                                onFaceRegistered({
-                                    userId: userId,
-                                    label: label
-                                });
+                                onFaceRegistered(match);
+                            }
+                            
+                            // 自动注册新用户后，调用人脸检测身份验证成功方法
+                            if (onFaceVerified) {
+                                match.distance = 0;
+                                onFaceVerified(match);
                             }
                         } catch (error) {
                             console.error('自动注册用户失败:', error);
+                            
+                            // 验证失败回调
+                            if (onFaceRejected) {
+                                onFaceRejected();
+                            }
                         }
                     } else {
                         // 未能验证身份
@@ -434,6 +473,21 @@ function saveFaceConfig() {
         setStorage(STORAGE_NAMESPACE.FACE_CONFIG, faceDetectionConfig);
     } catch (e) {
         console.error('保存人脸检测配置失败:', e);
+    }
+}
+
+/**
+ * 重新加载人脸特征数据
+ * 在自动注册新用户后调用，确保最新的人脸特征可用于验证
+ */
+export function reloadFaceProfiles() {
+    try {
+        loadFaceProfiles();
+        console.log('已重新加载人脸特征数据');
+        return true;
+    } catch (e) {
+        console.error('重新加载人脸特征数据失败:', e);
+        return false;
     }
 }
 
