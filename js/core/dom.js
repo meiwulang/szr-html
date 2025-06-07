@@ -170,6 +170,7 @@ function cacheElements() {
     elements.submitConfigButton = document.getElementById('submit-config');
     // --- (2) 对话框面板
     elements.chatModal = document.getElementById('chatModal');
+    elements.chatInputArea = document.querySelector('.chat-input-area');
     elements.closeChatModalButton = document.getElementById('close-chat-modal');
     elements.chatInput = document.getElementById('chat-input');
     elements.sendMessageButtonInChatModal = elements.chatModal.querySelector('button[type="button"]');

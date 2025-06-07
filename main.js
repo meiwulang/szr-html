@@ -1123,7 +1123,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             // 3. 用户可能想看到识别到的唤醒词立即高亮显示
                             if (result.wakeWord) {
                                 // 立即视觉反馈，但不执行动作
-                                els.asrInfoElement.innerHTML = `<span style="color:#06b6d4">检测到唤醒词: ${result.wakeWord.word}</span>`;
+                                updateASRStatusHTML(`<span style="color:#06b6d4">检测到唤醒词: ${result.wakeWord}</span>`);
                             }
                             
                             // 4. 重置延迟发送逻辑的定时器
@@ -1166,12 +1166,7 @@ document.addEventListener('DOMContentLoaded', function() {
                                             // 发送唤醒词对应的内容到后端
                                             // const res = await handleMessageSend(result.wakeWord.value + '，' + result.wakeWord.word);
                                             // 或者直接发送用户原话
-                                            const res = await handleMessageSend(result.text);
-                                            if (res && res.code === 0) {
-                                                console.log('唤醒词响应成功:', res.data);
-                                            } else {
-                                                console.log('唤醒词响应失败:', res.message);
-                                            }
+
                                         } else {
                                             // 已经在唤醒状态，仅重置超时计时器
                                             updateASRStatusHTML(`<span style="color:#06b6d4">✓ 继续对话中...</span>`);
@@ -2867,6 +2862,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 els.chatModalheader.style.backgroundColor = `rgba(74, 144, 226, ${opacity})`;
                 els.chatModalheader.style.color = '#fff';
                 els.chatContainer.style.color = '#333';
+                els.chatInputArea.style.backgroundColor = `rgba(255, 255, 255, ${opacity})`;
+                els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(74, 144, 226, ${opacity})`;
                 systemBg = 'rgba(240, 240, 240, 0.9)';
                 systemColor = '#333';
                 userBg = 'rgba(74, 144, 226, 0.9)';
@@ -2883,6 +2880,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 els.chatModalheader.style.backgroundColor = `rgba(13, 17, 21, ${opacity})`;
                 els.chatModalheader.style.color = '#fff';
                 els.chatContainer.style.color = '#fff';
+                els.chatInputArea.style.backgroundColor = `rgba(13, 17, 21, ${opacity})`;
+                els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(33, 37, 41, ${opacity})`;
+                // 
                 systemBg = 'rgba(52, 58, 64, 0.9)';
                 systemColor = '#fff';
                 userBg = 'rgba(74, 144, 226, 0.9)';
@@ -2899,6 +2899,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 els.chatModalheader.style.backgroundColor = `rgba(74, 144, 226, ${opacity})`;
                 els.chatModalheader.style.color = '#fff';
                 els.chatContainer.style.color = '#333';
+                els.chatInputArea.style.backgroundColor = `rgba(74, 144, 226, ${opacity})`;
+                els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(224, 247, 250, ${opacity})`;
+                // els.sendMessageButtonInChatModal.style.color = '#fff';
                 systemBg = 'rgba(240, 248, 255, 0.9)';
                 systemColor = '#333';
                 userBg = 'rgba(74, 144, 226, 0.9)';
@@ -2923,6 +2926,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 els.chatModalheader.style.backgroundColor = `rgba(76, 175, 80, ${opacity})`;
                 els.chatModalheader.style.color = '#fff';
                 els.chatContainer.style.color = '#333';
+                els.chatInputArea.style.backgroundColor = `rgba(76, 175, 80, ${opacity})`;
+                els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(232, 245, 233, ${opacity})`;
                 systemBg = 'rgba(240, 248, 240, 0.9)';
                 systemColor = '#333';
                 userBg = 'rgba(76, 175, 80, 0.9)';
@@ -2952,6 +2957,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 els.chatModal.style.display = 'flex';
                 els.chatModalheader.style.cssText = '';
                 els.chatContainer.style.color = '';
+                els.chatInputArea.style.backgroundColor = `rgba(255, 255, 255, ${opacity})`;
+                els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(74, 144, 226, ${opacity})`;
                 systemBg = 'rgba(240, 240, 240, 0.9)';
                 systemColor = '#333';
                 userBg = 'rgba(74, 144, 226, 0.9)';
