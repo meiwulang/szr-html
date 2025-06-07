@@ -16,6 +16,7 @@ import {
     initDetector, 
     startDetection, 
     stopDetection,
+    appendDetection,
     updateConfig
 } from './utils/speaker-detector.js';
 import { elements, domInit } from './js/core/dom.js'
@@ -75,7 +76,7 @@ let asrSentenceTimeoutId = null;
 // 扬声器检测相关变量
 let speakerDetectionEnabled = true;
 let wasPausedBySpeaker = true; // 是否因检测到扬声器声音而暂停录音
-let speakerVolumeThreshold = 2; // 音量阈值
+let speakerVolumeThreshold = 0.001; // 音量阈值
 let speakerHoldTime = 300; // 声音停止后等待恢复的时间(毫秒)
 
 // 全局拖动状态变量
@@ -94,7 +95,7 @@ document.addEventListener('DOMContentLoaded', function() {
     window.addEventListener('resize', function() {
         console.log("已监听到窗口大小变化，重新居中数字人canvas");
         centerCanvasInContainer();
-        windowResizeHandler(els.settingsModal);
+        // windowResizeHandler(els.settingsModal);
     });
     //#endregion
 
@@ -187,6 +188,10 @@ document.addEventListener('DOMContentLoaded', function() {
         x: 0,
         y: 0
     }; // 模态框的偏移坐标
+    let settingsModalSize = {
+        width: 0,
+        height: 0
+    };
     let requestId; // ui 控制响应id
 
     // 数字人拖动
@@ -259,6 +264,8 @@ document.addEventListener('DOMContentLoaded', function() {
     let originalContainerRGB = '255, 255, 255';
     let originalSystemMessageRGB = '240, 240, 240';
     let originalUserMessageRGB = '74, 144, 226';
+    let originalInputAreaRGB = '255, 255, 255';
+    let originalChatSendButtonRGB = '74, 144, 226';
     let chatModalOffset = {
         x: 0,
         y: 0
@@ -358,6 +365,8 @@ document.addEventListener('DOMContentLoaded', function() {
     let faceVerificationTimeout = 5000;       // 人脸验证超时时间(毫秒)
     let lastFaceVerificationResult = null;    // 最后一次人脸验证结果
     let isFaceVerifying = false;
+    let faceDetectionSendText = '';
+    let currentFaceTextIsSend = false;
 
     let faceDetectionModuleInitialized = false; // 人脸检测模块初始化状态
     
@@ -482,7 +491,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
                     // 设置Canvas尺寸样式
                     canvas.style.width = canvasWidth + 'px';
-                    canvas.style.height = canvasHeight + 'px';
+                    canvas.height = canvasHeight + 'px';
 
                     // 居中Canvas
                     const centerX = (containerWidth - canvasWidth) / 2;
@@ -952,18 +961,42 @@ document.addEventListener('DOMContentLoaded', function() {
                             handleSystemMessageStream(messageData.url);
                         } else if (messageData.type === 'video' && messageData.url) {
                             // 显示视频到媒体框
-                            displayAndPlayVideo(messageData.url, els.mediaContent);
+                            const videoElement = displayAndPlayVideo(messageData.url, els.mediaContent);
+                            console.log('视频元素:', videoElement);
                             // 打开媒体框
                             toggleMediaFrameAndPositionDH();
+                            videoElement.addEventListener('timeupdate', function () {
+                                if (videoElement.paused) {
+                                    console.log('视频处于暂停状态');
+                                    resumeRecording();
+                                    updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 检测到视频声音暂停，录音已恢复</span>`);
+                                } else {
+                                    console.log('视频正在播放');
+                                    pauseRecording();
+                                    updateASRStatusHTML(`<span style="color:#2ec4b6"> 检测到视频声音播放，录音已暂停</span>`);
+                                }
+                            });
                         } else if (messageData.type === 'image' && messageData.url) {
                             displayImage(messageData.url, els.mediaContent);
                             // 打开媒体框
                             toggleMediaFrameAndPositionDH();
                         } else if (messageData.type === 'music' && messageData.url) {
                             // 改用现有的方法
-                            displayAndPlayAudio(messageData.url, els.mediaContent);
+                            const audioElement = displayAndPlayAudio(messageData.url, els.mediaContent);
+                            console.log('音频元素:', audioElement);
                             // 打开媒体框
                             toggleMediaFrameAndPositionDH();
+                            audioElement.addEventListener('timeupdate', function () {
+                                if (audioElement.paused) {
+                                    console.log('音频处于暂停状态');
+                                    resumeRecording();
+                                    updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 检测到音频声音暂停，录音已恢复</span>`);
+                                } else {
+                                    console.log('音频正在播放');
+                                    pauseRecording();
+                                    updateASRStatusHTML(`<span style="color:#2ec4b6"> 检测到音频声音播放，录音已暂停</span>`);
+                                }
+                            });
                         } else if (messageData.type === 'ppt' && messageData.url) {
                             // 打开观众窗口
                             // displayIframeWPSPPT(messageData.url);
@@ -1114,7 +1147,9 @@ document.addEventListener('DOMContentLoaded', function() {
                         if (result) {
                             // 1. 立即更新识别结果显示（没有延迟）
                             els.asrResultArea.value = result.fullText || result.text || '';
-                            currentASRText = result.text || '';
+                            // 2. 实时输出识别中的结果（立即反馈）
+                            els.chatInput.value = result.fullText || result.text || '';
+                            currentASRText = result.fullText || result.text || '';
                             currentASRText = currentASRText.replace(/^[\.,。，？！、：；""\s]+/g, '');
                             
                             // 2. 实时输出识别中的结果（立即反馈）
@@ -1166,20 +1201,24 @@ document.addEventListener('DOMContentLoaded', function() {
                                             // 发送唤醒词对应的内容到后端
                                             // const res = await handleMessageSend(result.wakeWord.value + '，' + result.wakeWord.word);
                                             // 或者直接发送用户原话
-
+                                            faceDetectionSendText = result.text;
+                                            currentFaceTextIsSend = false;
                                         } else {
                                             // 已经在唤醒状态，仅重置超时计时器
                                             updateASRStatusHTML(`<span style="color:#06b6d4">✓ 继续对话中...</span>`);
+                                            
+                                            const res = await handleMessageSend(result.text);
+                                            if (res && res.code === 0) {
+                                                console.log('发送成功:', res.data);
+                                                // 发送成功后，清空输入框
+                                                els.chatInput.value = '';
+                                            } else {
+                                                console.log('发送失败:', res.message);
+                                            }
                                         }
 
                                         
                                         
-                                        const res = await handleMessageSend(result.text);
-                                        if (res && res.code === 0) {
-                                            console.log('唤醒词响应成功:', res.data);
-                                        } else {
-                                            console.log('唤醒词响应失败:', res.message);
-                                        }
                                         
                                         // 重置唤醒状态计时器
                                         resetWakeWordTimeout();
@@ -1355,7 +1394,6 @@ document.addEventListener('DOMContentLoaded', function() {
             const sessionId = els.sessionId;
             
             // 添加消息到聊天窗口
-            addUserMessage(message);
             
             // 检查是否是控制音乐的命令
             // const stopMusicResult = MusicPlayer.checkAndStopMusic(message, ['暂停音乐', '音乐暂停', '关闭音乐', '音乐关闭']);
@@ -1368,7 +1406,13 @@ document.addEventListener('DOMContentLoaded', function() {
             // }
             
             // 发送消息到后端
-            return await sendChatMessageToServer(message, type, sessionId, interrupt);
+            const res = await sendChatMessageToServer(message, type, sessionId, interrupt);
+            if (res && res.code === 0) {
+                addUserMessage(message);
+            } else {
+                showToast('发送消息失败: ' + res.data, 'error');
+            }
+            return res;
 
         }
     }
@@ -2380,22 +2424,22 @@ document.addEventListener('DOMContentLoaded', function() {
      *
      * @example
      * const el = document.getElementById('draggable');
-     * addDragEvents(el, { x: 0, y: 0 }, { width: 200, height: 100 }, true, document.getElementById('container'));
+     * addResizeEventHandle(el, { x: 0, y: 0 }, { width: '100%', height: '100vh' }, true, document.getElementById('container'));
      */
-    function addResizeEventHandle(element, offsets, size, checkBoundary = true, isResize = () => true, changeOffsetElement, handleSize = 20,  disableElementsWhileResizing = []) {
-        const isResizeFn = typeof isResize === 'function' ? isResize : () => isResize;
-    
-        if (!element || !offsets || !size) {
+    function addResizeEventHandle(element, offsets, size, checkBoundary = true, isResize = () => true, changeOffsetElement, handleSize = 20, disableElementsWhileResizing = []) {
+        const isResizeFn = typeof isResize === 'function'? isResize : () => isResize;
+
+        if (!element ||!offsets ||!size) {
             console.error("缺少必要参数");
             return false;
         }
-    
+
         // 定义8个方向的拖动手柄
         const directions = [
             'n', 's', 'e', 'w',  // 上下左右
             'nw', 'ne', 'sw', 'se'  // 四个角
         ];
-    
+
         // 创建拖动手柄的样式
         const handleStyle = {
             position: 'absolute',
@@ -2404,71 +2448,71 @@ document.addEventListener('DOMContentLoaded', function() {
             backgroundColor: 'transparent',
             zIndex: 1000
         };
-    
+
         // 定义每个方向手柄的特定样式
         const directionStyles = {
-            n: { 
-                top: `-${handleSize/2}px`, 
-                left: '50%', 
-                transform: 'translateX(-50%)', 
-                cursor: 'n-resize', 
-                height: `${handleSize}px`, 
-                width: '100%' 
+            n: {
+                top: `-${handleSize / 2}px`,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                cursor: 'n-resize',
+                height: `${handleSize}px`,
+                width: '100%'
             },
-            s: { 
-                bottom: `-${handleSize/2}px`, 
-                left: '50%', 
-                transform: 'translateX(-50%)', 
-                cursor: 's-resize', 
-                height: `${handleSize}px`, 
-                width: '100%' 
+            s: {
+                bottom: `-${handleSize / 2}px`,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                cursor: 's-resize',
+                height: `${handleSize}px`,
+                width: '100%'
             },
-            e: { 
-                right: `-${handleSize/2}px`, 
-                top: '50%', 
-                transform: 'translateY(-50%)', 
-                cursor: 'e-resize', 
-                width: `${handleSize}px`, 
-                height: '100%' 
+            e: {
+                right: `-${handleSize / 2}px`,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                cursor: 'e-resize',
+                width: `${handleSize}px`,
+                height: '100%'
             },
-            w: { 
-                left: `-${handleSize/2}px`, 
-                top: '50%', 
-                transform: 'translateY(-50%)', 
-                cursor: 'w-resize', 
-                width: `${handleSize}px`, 
-                height: '100%' 
+            w: {
+                left: `-${handleSize / 2}px`,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                cursor: 'w-resize',
+                width: `${handleSize}px`,
+                height: '100%'
             },
-            nw: { 
-                top: `-${handleSize/2}px`, 
-                left: `-${handleSize/2}px`, 
+            nw: {
+                top: `-${handleSize / 2}px`,
+                left: `-${handleSize / 2}px`,
                 cursor: 'nw-resize',
                 width: `${handleSize}px`,
                 height: `${handleSize}px`
             },
-            ne: { 
-                top: `-${handleSize/2}px`, 
-                right: `-${handleSize/2}px`, 
+            ne: {
+                top: `-${handleSize / 2}px`,
+                right: `-${handleSize / 2}px`,
                 cursor: 'ne-resize',
                 width: `${handleSize}px`,
                 height: `${handleSize}px`
             },
-            sw: { 
-                bottom: `-${handleSize/2}px`, 
-                left: `-${handleSize/2}px`, 
+            sw: {
+                bottom: `-${handleSize / 2}px`,
+                left: `-${handleSize / 2}px`,
                 cursor: 'sw-resize',
                 width: `${handleSize}px`,
                 height: `${handleSize}px`
             },
-            se: { 
-                bottom: `-${handleSize/2}px`, 
-                right: `-${handleSize/2}px`, 
+            se: {
+                bottom: `-${handleSize / 2}px`,
+                right: `-${handleSize / 2}px`,
                 cursor: 'se-resize',
                 width: `${handleSize}px`,
                 height: `${handleSize}px`
             }
         };
-    
+
         // 创建并添加拖动手柄
         const handles = {};
         directions.forEach(dir => {
@@ -2478,11 +2522,14 @@ document.addEventListener('DOMContentLoaded', function() {
             element.appendChild(handle);
             handles[dir] = handle;
         });
-    
+
         // 最小尺寸限制
         const minWidth = 305;
         const minHeight = 240;
-    
+
+        // 记录初始尺寸的单位
+        let initialWidthUnit = '';
+        let initialHeightUnit = '';
         // 拖动状态
         let isDragging = false;
         let currentHandle = null;
@@ -2493,13 +2540,21 @@ document.addEventListener('DOMContentLoaded', function() {
         let startLeft = 0;
         let startTop = 0;
         let originalTransition = '';
-    
+
+        // 获取尺寸单位的辅助函数
+        function getUnit(value) {
+            // 如果是数字就转为字符串
+            value = value + '';
+            const match = value.match(/[a-z%]+$/);
+            return match? match[0] : 'px';
+        }
+
         // 修改禁用/启用事件的辅助函数
         function disableElements() {
             if (!Array.isArray(disableElementsWhileResizing)) {
                 return;
             }
-            
+
             disableElementsWhileResizing.forEach(el => {
                 if (el && el instanceof HTMLElement) {
                     // 保存原始样式
@@ -2508,7 +2563,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         userSelect: el.style.userSelect,
                         cursor: el.style.cursor
                     };
-                    
+
                     // 应用禁用样式
                     el.style.pointerEvents = 'none';
                     el.style.userSelect = 'none';
@@ -2521,14 +2576,14 @@ document.addEventListener('DOMContentLoaded', function() {
             if (!Array.isArray(disableElementsWhileResizing)) {
                 return;
             }
-            
+
             disableElementsWhileResizing.forEach(el => {
                 if (el && el instanceof HTMLElement && el._originalStyles) {
                     // 恢复原始样式
                     el.style.pointerEvents = el._originalStyles.pointerEvents;
                     el.style.userSelect = el._originalStyles.userSelect;
                     el.style.cursor = el._originalStyles.cursor;
-                    
+
                     // 清除临时存储的数据
                     delete el._originalStyles;
                 }
@@ -2539,34 +2594,36 @@ document.addEventListener('DOMContentLoaded', function() {
         // 处理鼠标按下事件
         function handleMouseDown(e, direction) {
             if (!isResizeFn()) return;
-            
+
             e.preventDefault();
             e.stopPropagation();
-        
+
             isDragging = true;
             currentHandle = direction;
-        
+
             // 保存并禁用 transition
             originalTransition = element.style.transition;
             element.style.transition = 'none';
-    
+
             // 禁用指定元素的事件
             disableElements();
-        
-            // 记录初始状态
+
+            // 记录初始状态及尺寸单位
             startX = e.clientX;
             startY = e.clientY;
             const rect = element.getBoundingClientRect();
-            startWidth = rect.width;
-            startHeight = rect.height;
+            startWidth = parseFloat(rect.width);
+            startHeight = parseFloat(rect.height);
+            initialWidthUnit = getUnit(rect);
+            initialHeightUnit = getUnit(rect.height);
             startLeft = rect.left;
             startTop = rect.top;
-        
+
             // 添加临时事件监听器
             document.addEventListener('mousemove', handleMouseMove);
             document.addEventListener('mouseup', handleMouseUp);
         }
-    
+
         // 处理鼠标移动事件
         function handleMouseMove(e) {
             if (!isDragging) return;
@@ -2578,18 +2635,18 @@ document.addEventListener('DOMContentLoaded', function() {
 
             requestAnimationFrame(() => {
                 if (!isDragging) return;
-            
+
                 const dx = e.clientX - startX;
                 const dy = e.clientY - startY;
-            
+
                 let newWidth = startWidth;
                 let newHeight = startHeight;
                 let newLeft = startLeft;
                 let newTop = startTop;
-            
+
                 const boundary = element.parentElement || document.documentElement;
                 const boundaryRect = boundary.getBoundingClientRect();
-            
+
                 // 计算缩放后的位置和大小
                 if (handleDirection.includes('e')) {
                     newWidth = Math.max(minWidth, startWidth + dx);
@@ -2605,16 +2662,16 @@ document.addEventListener('DOMContentLoaded', function() {
                     newHeight = Math.max(minHeight, startHeight - dy);
                     newTop = startTop + (startHeight - newHeight);
                 }
-            
+
                 // 👉 边界限制逻辑
                 if (checkBoundary) {
                     const maxLeft = boundaryRect.width - minWidth;
                     const maxTop = boundaryRect.height - minHeight;
-            
+
                     // 限制 left 和 top 不小于 0，不大于边界
                     newLeft = Math.max(0, Math.min(newLeft, maxLeft));
                     newTop = Math.max(0, Math.min(newTop, maxTop));
-            
+
                     // 限制宽度和高度不超出边界
                     if (newLeft + newWidth > boundaryRect.width) {
                         newWidth = boundaryRect.width - newLeft;
@@ -2622,18 +2679,18 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (newTop + newHeight > boundaryRect.height) {
                         newHeight = boundaryRect.height - newTop;
                     }
-            
+
                     // 最小值保障
                     newWidth = Math.max(minWidth, newWidth);
                     newHeight = Math.max(minHeight, newHeight);
                 }
-            
-                // 更新样式
-                element.style.width = `${newWidth}px`;
-                element.style.height = `${newHeight}px`;
+
+                // 根据保存的单位来更新样式
+                element.style.width = `${newWidth}${initialWidthUnit}`;
+                element.style.height = `${newHeight}${initialHeightUnit}`;
                 element.style.left = `${newLeft}px`;
                 element.style.top = `${newTop}px`;
-            
+
                 // 更新偏移量和尺寸
                 if (offsets) {
                     offsets.x = newLeft;
@@ -2643,7 +2700,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     size.width = newWidth;
                     size.height = newHeight;
                 }
-            
+
                 // 更新控制元素
                 if (changeOffsetElement) {
                     if (changeOffsetElement.xOffsetSlider && changeOffsetElement.xOffsetInput) {
@@ -2660,30 +2717,30 @@ document.addEventListener('DOMContentLoaded', function() {
                     }
                 }
             });
-            
+
         }
-    
+
         // 处理鼠标松开事件
         function handleMouseUp() {
             if (isDragging) {
                 // 恢复原始 transition
                 element.style.transition = originalTransition;
-                
+
                 // 重新启用指定元素的事件
                 enableElements();
-                
+
                 isDragging = false;
                 currentHandle = null;
                 document.removeEventListener('mousemove', handleMouseMove);
                 document.removeEventListener('mouseup', handleMouseUp);
             }
         }
-    
+
         // 为每个手柄添加事件监听器
         Object.entries(handles).forEach(([direction, handle]) => {
             handle.addEventListener('mousedown', (e) => handleMouseDown(e, direction));
         });
-    
+
         // 返回清理函数
         return function cleanup() {
             // 移除所有手柄
@@ -2805,6 +2862,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     // 显示提示弹窗
     function showToast(message, type = 'success', duration = 3000) {
+        console.log('进入显示框');
         els.toastMessage.textContent = message;
         
         // 根据类型设置不同的背景色
@@ -2874,6 +2932,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 originalContainerRGB = '51, 51, 51';
                 originalSystemMessageRGB = '240, 240, 240';
                 originalUserMessageRGB = '74, 144, 226';
+                originalInputAreaRGB = '255, 255, 255';
+                originalChatSendButtonRGB = '74, 144, 226';
                 break;
             case 'dark':
                 els.chatModal.style.backgroundColor = `rgba(33, 37, 41, ${opacity})`;
@@ -2893,6 +2953,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 originalContainerRGB = '255, 255, 255';
                 originalSystemMessageRGB = '52, 58, 64';
                 originalUserMessageRGB = '74, 144, 226';
+                originalInputAreaRGB = '13, 17, 21';
+                originalChatSendButtonRGB = '33, 37, 41';
                 break;
             case 'blue':
                 els.chatModal.style.backgroundColor = `rgba(224, 247, 250, ${opacity})`;
@@ -2912,6 +2974,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 originalContainerRGB = '51, 51, 51';
                 originalSystemMessageRGB = '240, 248, 255';
                 originalUserMessageRGB = '74, 144, 226';
+                originalInputAreaRGB = '74, 144, 226';
+                originalChatSendButtonRGB = '224, 247, 250';
                 // 创建新的 SVG URL，使用当前主题颜色
                 aiAvatarSvg = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='rgba(74, 144, 226, 0.9)'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E`;
 
@@ -2938,6 +3002,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 originalContainerRGB = '51, 51, 51';
                 originalSystemMessageRGB = '240, 248, 240';
                 originalUserMessageRGB = '76, 175, 80';
+                originalInputAreaRGB = '76, 175, 80';
+                originalChatSendButtonRGB = '232, 245, 233';
                 // 创建新的 SVG URL，使用当前主题颜色
                 aiAvatarSvg = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='rgba(76, 175, 80, 0.9)'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E`;
 
@@ -2951,8 +3017,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 els.chatModal.style.cssText = '';
                 els.chatModal.className = 'chat-modal';
                 els.chatModal.style.position = 'absolute';
-                els.chatModal.style.left = '80px';
-                els.chatModal.style.top = '80px';
+                els.chatModal.style.right = '110px';
+                els.chatModal.style.bottom = '30px';
                 // 保持显示对话框
                 els.chatModal.style.display = 'flex';
                 els.chatModalheader.style.cssText = '';
@@ -2969,6 +3035,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 originalContainerRGB = '51, 51, 51';
                 originalSystemMessageRGB = '240, 240, 240';
                 originalUserMessageRGB = '74, 144, 226';
+                originalInputAreaRGB = '255, 255, 255';
+                originalChatSendButtonRGB = '74, 144, 226';
                 // 让 chatModal 显示
                 // 创建新的 SVG URL，使用当前主题颜色
                 aiAvatarSvg = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='rgba(74, 144, 226, 0.9)'/%3E%3Ctext x='20' y='26' text-anchor='middle' fill='white' font-size='16' font-weight='bold'%3EAI%3C/text%3E%3C/svg%3E`;
@@ -3380,12 +3448,15 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function displayAndPlayVideo(videoSrc, container, isManualUpload = false) {
-        displayVideo(videoSrc, container, isManualUpload, true);
+        return displayVideo(videoSrc, container, isManualUpload, true);
     }
 
     function displayVideo(videoSrc, container, isManualUpload = false, isAutoPlay = false) {
         const video = document.createElement('video');
         video.className = 'media-item fill';
+
+        // 添加crossOrigin属性
+        // video.crossOrigin = "anonymous";
         
         // 智能判断参数类型
         if (typeof videoSrc === 'string') {
@@ -3430,11 +3501,13 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function displayAndPlayAudio(url, container, isManualUpload = false) {
         
-        displayAudio(url, container, isManualUpload);
-        const playButton = container.querySelector('.play-button');
+        const audioPlayerDom = displayAudio(url, container, isManualUpload);
+        const playButton = audioPlayerDom.playButton;
 
         // 直接播放
         playButton.click();
+        
+        return audioPlayerDom.audio;
     }
 
     function displayAudio(file, container, isManualUpload = false) {
@@ -3977,7 +4050,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 detectionInterval: faceDetectionInterval,
                 verificationThreshold: faceVerificationThreshold,
                 autoSaveProfile: autoSaveProfile,
-                onFaceDetected: (detectionResult) => {
+                onFaceDetected: async (detectionResult) => {
                     console.log("人脸检测成功:", detectionResult);
                     // 关闭人脸检测框
                     if (!requireFaceVerification) {
@@ -3989,8 +4062,20 @@ document.addEventListener('DOMContentLoaded', function() {
                     }, 1000);
 
                     isWakeUp = true;
+
+                    if (!currentFaceTextIsSend) {
+                        const res = await handleMessageSend(faceDetectionSendText);
+                        if (res && res.code === 0) {
+                            console.log('唤醒词响应成功:', res.data);
+                            // 发送成功后，清空输入框
+                            els.chatInput.value = '';
+                            currentFaceTextIsSend = true;
+                        } else {
+                            console.log('唤醒词响应失败:', res.message);
+                        }
+                    }
                 },
-                onFaceVerified: (match) => {
+                onFaceVerified: async (match) => {
                     console.log(`身份验证成功用户：${match.label}`);
                     // 关闭人脸检测框
                     if (!requireFaceVerification) {
@@ -4003,6 +4088,18 @@ document.addEventListener('DOMContentLoaded', function() {
                     }, 1000);
 
                     isWakeUp = true;
+
+                    if (!currentFaceTextIsSend) {
+                        const res = await handleMessageSend(faceDetectionSendText);
+                        if (res && res.code === 0) {
+                            console.log('唤醒词响应成功:', res.data);
+                            // 发送成功后，清空输入框
+                            els.chatInput.value = '';
+                            currentFaceTextIsSend = true;
+                        } else {
+                            console.log('唤醒词响应失败:', res.message);
+                        }
+                    }
                 },
                 onFaceRejected: () => {
                     console.log("身份验证失败");
@@ -4441,26 +4538,62 @@ document.addEventListener('DOMContentLoaded', function() {
         });
 
         // 设置模态框的显示逻辑 
+        // 添加设置模态框展开/收起功能
+        els.settingsModalToggle.addEventListener('click', function() {
+            const settingsModal = els.settingsModal;
+            if (settingsModal) {
+                // 切换expanded类
+                settingsModal.classList.toggle('expanded');
+                this.classList.toggle('expanded');
+                
+                // 如果模态框被展开，需要确保其显示出来
+                if (settingsModal.classList.contains('expanded')) {
+                    
+                    settingsModal.style.display = 'block';
+                    // 延迟确保位置在视口内
+                    setTimeout(() => windowResizeHandler(settingsModal, 0), 50);
+                } else {
+                    // 延迟隐藏，等待关闭动画完成
+                    setTimeout(() => {
+                        if (!settingsModal.classList.contains('expanded')) {
+                            settingsModal.style.display = 'none';
+                        }
+                    }, 300);
+                }
+            }
+        });
+        
+        // 修改设置按钮点击事件，适应新的模态框样式
         els.settingsButton.addEventListener('click', function() {
-            els.settingsModal.style.display = 'block';    
-            // 模态框显示后立即检查并调整位置，确保在视口内
-            setTimeout(() => windowResizeHandler(els.settingsModal, 0), 0);
+            const settingsModal = document.getElementById('settings-modal');
+            const settingsModalToggle = document.getElementById('settings-modal-toggle');
+            if (settingsModal && settingsModalToggle) {
+                settingsModal.style.display = 'block';
+                settingsModal.classList.add('expanded');
+                settingsModalToggle.classList.add('expanded');
+                // 模态框显示后立即检查并调整位置，确保在视口内
+                setTimeout(() => windowResizeHandler(settingsModal, 0), 50);
+            }
         });
-
-        // 设置模态框的关闭逻辑
+        
+        // 修改关闭按钮事件，适应新的模态框样式
         els.closeModalButton.addEventListener('click', function() {
-            els.settingsModal.style.display = 'none';
-            // modalOverlay.style.display = 'none';
-        });
-
-        // 为关闭按钮添加触摸事件支持
-        els.closeModalButton.addEventListener('touchend', function(e) {
-            e.preventDefault(); // 防止触摸事件被解释为点击
-            els.settingsModal.style.display = 'none';
+            const settingsModal = document.getElementById('settings-modal');
+            const settingsModalToggle = document.getElementById('settings-modal-toggle');
+            if (settingsModal && settingsModalToggle) {
+                settingsModal.classList.remove('expanded');
+                settingsModalToggle.classList.remove('expanded');
+                // 延迟隐藏，等待关闭动画完成
+                setTimeout(() => {
+                    if (!settingsModal.classList.contains('expanded')) {
+                        settingsModal.style.display = 'none';
+                    }
+                }, 300);
+            }
         });
         
         // 设置模态框的头的拖动封装逻辑
-        addDraggingEventHandle(els.settingsModal, els.dragHandle, settingsModalOffset, true, 'draggable', 'dragging');
+        // addDraggingEventHandle(els.settingsModal, els.dragHandle, settingsModalOffset, true, 'draggable', 'dragging');
 
         addDraggingEventHandle(els.canvas, els.canvas, dhOffset, false, 'draggable', 'dragging', () => isSpacePressed, dhOffsetElements);
         
@@ -4468,9 +4601,10 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // 测试模态框
         addDraggingEventHandle(els.testModal, els.testModalHeader, testModalOffset, true, 'draggable', 'dragging');
-        // 测试模态框
+        // 对话模态框
         addResizeEventHandle(els.chatModal, chatModalOffset, chatModalSize, true, true, null, 20, [els.chatModalHeader]);
-
+        // 设置模态框
+        addResizeEventHandle(els.settingsModal, settingsModalOffset, settingsModalSize, true, true, null, 20, [els.settingsModalHeader]);
         // 添加滚轮事件监听，并拿到清除方法
         const clearWheelEvent = document.addEventListener('wheel', (e) => eventDHWheelHandle(e, els.canvas, 0.1, isSpacePressed));
 
@@ -4904,7 +5038,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 els.chatModalheader.style.display = 'none';
                 clearChatModalDraggingEventHandle = addDraggingEventHandle(els.chatModal, els.chatModal, chatModalOffset, true, 'draggable', 'dragging');
             } else {
-                els.chatModalheader.style.display = 'block';
+                els.chatModalheader.style.display = 'flex';
                 clearChatModalDraggingEventHandle();
             }
         });
@@ -4916,6 +5050,8 @@ document.addEventListener('DOMContentLoaded', function() {
             // 更新对话框背景透明度，使用保存的RGB值
             els.chatModal.style.backgroundColor = `rgba(${originalModalRGB}, ${chatModalOpacity})`;
             els.chatModalheader.style.backgroundColor = `rgba(${originalHeaderRGB}, ${chatModalOpacity})`;
+            els.chatInputArea.style.backgroundColor = `rgba(${originalInputAreaRGB}, ${chatModalOpacity})`;
+            els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(${originalChatSendButtonRGB}, ${chatModalOpacity})`;
 
             // 同步更新容器透明度控件
             containerOpacity = chatModalOpacity;
@@ -5252,6 +5388,16 @@ document.addEventListener('DOMContentLoaded', function() {
         els.faceRegisterBtn.addEventListener('click', function() {
             showFaceRegisterDialog();
         });
+
+        // tabs横向滚动
+        els.tabsContainer.addEventListener('wheel', function(e) {
+            // 阻止默认垂直滚动
+            e.preventDefault();
+            
+            // 将垂直滚动转换为水平滚动
+            const scrollAmount = e.deltaY || e.deltaX;
+            this.scrollLeft += scrollAmount;
+        }, { passive: false });
     
     }
 

@@ -87,6 +87,7 @@ function cacheElements() {
     // 高级设置
     elements.asrToggleAdvanced = document.getElementById('asr-toggle-advanced');
     elements.asrAdvancedSettings = document.getElementById('asr-advanced-settings');
+    elements.settingsModalToggle = document.getElementById('settings-modal-toggle');
     
     // 音量控制
     // elements.thresholdSliderASR = document.getElementById('threshold-slider');
@@ -149,6 +150,7 @@ function cacheElements() {
     // --- (1) 基础设置面板
     // 1.数字人控制，启动与关闭
     elements.settingsModal = document.getElementById('settings-modal');
+    elements.tabsContainer = document.querySelector('.tabs[data-modal="settings"]');
     elements.tabButtons = document.querySelectorAll('.tab-button');
     elements.activeTabButton = document.querySelector('.tab-button.active');
     elements.tabContents = document.querySelectorAll('.tab-content');

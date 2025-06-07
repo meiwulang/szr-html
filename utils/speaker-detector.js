@@ -71,15 +71,18 @@ export function initDetector(options = {}) {
 
 /**
  * 启动扬声器检测
- * @param {HTMLMediaElement} [mediaElement] 可选的媒体元素，如audio或video，如果提供则只检测该元素的声音
+ * @param {HTMLMediaElement|HTMLMediaElement[]} mediaElements 单个媒体元素或媒体元素数组
  * @returns {Promise<boolean>} 是否成功启动检测
  */
-export function startDetection(mediaElement = null) {
+export function startDetection(mediaElements = null) {
   return new Promise((resolve, reject) => {
     if (isDetecting) {
       resolve(true);
       return;
     }
+    
+    // 转换为数组便于统一处理
+    const elementsArray = Array.isArray(mediaElements) ? mediaElements : (mediaElements ? [mediaElements] : []);
     
     try {
       // 创建音频上下文
@@ -94,63 +97,67 @@ export function startDetection(mediaElement = null) {
       // 创建数据数组
       dataArray = new Uint8Array(audioAnalyser.frequencyBinCount);
       
-      // 连接音频源
-      if (mediaElement) {
-        try {
-          // 检查媒体元素是否有WebRTC流
-          const isWebRTCStream = mediaElement.srcObject && 
-                               (mediaElement.srcObject instanceof MediaStream);
-          
-          if (isWebRTCStream) {
-            console.log("检测到WebRTC媒体流，使用特殊处理方式");
-            
-            // 为WebRTC流添加必要的属性
-            mediaElement.crossOrigin = "anonymous";
-            
-            // 创建一个新的AudioContext来处理音频
-            // const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-            
-            // 尝试使用captureStream API (更现代的方法)
-            if (typeof mediaElement.captureStream === 'function') {
-              console.log("使用captureStream捕获WebRTC音频流");
-              const stream = mediaElement.captureStream();
-              audioSource = audioContext.createMediaStreamSource(stream); // 使用相同的audioContext
-            }
-            // 回退到直接连接媒体元素
-            else {
-              console.log("使用标准方式连接WebRTC音频流");
-              // 降低阈值以提高检测灵敏度
-              volumeThreshold = Math.max(5, volumeThreshold / 2);
-              audioSource = audioContext.createMediaElementSource(mediaElement);
-            }
-          } else {
-            // 标准处理：非WebRTC流
-            console.log("使用标准方式连接媒体元素音频源");
-            audioSource = audioContext.createMediaElementSource(mediaElement);
-          }
-          
-          // 连接到分析器和目标
-          audioSource.connect(audioAnalyser);
-          audioAnalyser.connect(audioContext.destination);
-          
-          // 开始检测
-          startAnalysing();
-          isDetecting = true;
-          
-          // 设置全局标志，表示扬声器检测已激活
-          window.speakerDetectionActive = true;
-          
-          resolve(true);
-        } catch (mediaError) {
-          console.error("连接媒体元素失败，尝试使用系统音频输入:", mediaError);
-          
-          // 回退到尝试分析系统音频输出
-          fallbackToSystemAudio(resolve, reject);
-        }
-      } else {
-        // 尝试分析系统音频输出
+      // 创建合并节点用于混合多个音频源
+      const merger = audioContext.createChannelMerger(elementsArray.length || 1);
+      merger.connect(audioAnalyser);
+      audioAnalyser.connect(audioContext.destination);
+      
+      // 没有媒体元素则尝试系统音频
+      if (elementsArray.length === 0) {
         fallbackToSystemAudio(resolve, reject);
+        return;
       }
+      
+      // 连接所有媒体元素
+      const connectionPromises = elementsArray.map((mediaElement, index) => {
+        return new Promise((resolveConnection) => {
+          try {
+            // 检查是否WebRTC流
+            const isWebRTCStream = mediaElement.srcObject && 
+                                (mediaElement.srcObject instanceof MediaStream);
+            
+            let source;
+            if (isWebRTCStream) {
+              // mediaElement.crossOrigin = "anonymous";
+              
+              if (typeof mediaElement.captureStream === 'function') {
+                const stream = mediaElement.captureStream();
+                source = audioContext.createMediaStreamSource(stream);
+              } else {
+                volumeThreshold = Math.max(5, volumeThreshold / 2);
+                source = audioContext.createMediaElementSource(mediaElement);
+              }
+            } else {
+              source = audioContext.createMediaElementSource(mediaElement);
+            }
+            
+            // 连接到合并器
+            source.connect(merger, 0, index % merger.numberOfInputs);
+            resolveConnection(true);
+          } catch (error) {
+            console.warn(`连接媒体元素 ${index} 失败:`, error);
+            resolveConnection(false);
+          }
+        });
+      });
+      
+      // 等待所有连接尝试完成
+      Promise.all(connectionPromises).then(results => {
+        const connectedCount = results.filter(r => r).length;
+        
+        if (connectedCount === 0) {
+          console.warn("没有成功连接任何媒体元素，尝试系统音频");
+          fallbackToSystemAudio(resolve, reject);
+          return;
+        }
+        
+        // 开始检测
+        startAnalysing();
+        isDetecting = true;
+        window.speakerDetectionActive = true;
+        resolve(true);
+      });
+      
     } catch (e) {
       console.error("启动扬声器检测失败:", e);
       if (onError && typeof onError === 'function') {
@@ -158,6 +165,143 @@ export function startDetection(mediaElement = null) {
       }
       cleanup();
       reject(e);
+    }
+  });
+}
+
+/**
+ * 向已启动的检测中添加新的媒体元素
+ * @param {HTMLMediaElement|HTMLMediaElement[]} mediaElements 要追加的媒体元素或数组
+ * @returns {Promise<{success: boolean, connectedCount: number, message: string}>} 添加结果
+ */
+export function appendDetection(mediaElements) {
+  return new Promise((resolve, reject) => {
+    // 检查是否已启动检测
+    if (!isDetecting || !audioContext || !audioAnalyser) {
+      reject({
+        success: false, 
+        connectedCount: 0,
+        message: "未启动检测，请先调用startDetection"
+      });
+      return;
+    }
+    
+    // 转换为数组便于统一处理
+    const elementsArray = Array.isArray(mediaElements) ? mediaElements : (mediaElements ? [mediaElements] : []);
+    
+    if (elementsArray.length === 0) {
+      resolve({
+        success: true,
+        connectedCount: 0,
+        message: "没有提供媒体元素"
+      });
+      return;
+    }
+    
+    try {
+      // 连接所有媒体元素
+      const connectionPromises = elementsArray.map((mediaElement, index) => {
+        return new Promise((resolveConnection) => {
+          try {
+            // 检查元素是否已有连接标记
+            if (mediaElement._connectedToDetector) {
+              console.log("媒体元素已连接到检测器，跳过");
+              resolveConnection(false);
+              return;
+            }
+            
+            // 检查媒体元素是否有WebRTC流
+            const isWebRTCStream = mediaElement.srcObject && 
+                               (mediaElement.srcObject instanceof MediaStream);
+            
+            if (isWebRTCStream) {
+              console.log("检测到WebRTC媒体流");
+              
+              // 尝试使用captureStream API (更现代的方法)
+              if (typeof mediaElement.captureStream === 'function') {
+                console.log("使用captureStream捕获WebRTC音频流");
+                const stream = mediaElement.captureStream();
+                const source = audioContext.createMediaStreamSource(stream);
+                source.connect(audioAnalyser);
+                
+                // 标记连接状态
+                mediaElement._connectedToDetector = {
+                  source: source,
+                  type: 'stream'
+                };
+                
+                resolveConnection(true);
+              }
+              // 回退到直接连接媒体元素
+              else {
+                console.log("使用标准方式连接WebRTC音频流");
+                
+                try {
+                  const source = audioContext.createMediaElementSource(mediaElement);
+                  source.connect(audioAnalyser);
+                  
+                  // 标记连接状态
+                  mediaElement._connectedToDetector = {
+                    source: source,
+                    type: 'element'
+                  };
+                  
+                  resolveConnection(true);
+                } catch (sourceError) {
+                  console.error("连接WebRTC流失败:", sourceError);
+                  resolveConnection(false);
+                }
+              }
+            } else {
+              // 标准处理：非WebRTC流
+              console.log("使用标准方式连接媒体元素");
+              
+              try {
+                const source = audioContext.createMediaElementSource(mediaElement);
+                source.connect(audioAnalyser);
+                
+                // 标记连接状态
+                mediaElement._connectedToDetector = {
+                  source: source,
+                  type: 'element'
+                };
+                
+                resolveConnection(true);
+              } catch (sourceError) {
+                console.error("连接媒体元素失败:", sourceError);
+                resolveConnection(false);
+              }
+            }
+          } catch (error) {
+            console.warn(`连接媒体元素 ${index} 失败:`, error);
+            resolveConnection(false);
+          }
+        });
+      });
+      
+      // 等待所有连接尝试完成
+      Promise.all(connectionPromises).then(results => {
+        const connectedCount = results.filter(r => r).length;
+        
+        resolve({
+          success: connectedCount > 0,
+          connectedCount,
+          message: connectedCount > 0 
+            ? `成功添加 ${connectedCount} 个媒体元素到检测器` 
+            : "没有成功连接任何媒体元素"
+        });
+      });
+      
+    } catch (e) {
+      console.error("追加媒体检测失败:", e);
+      if (onError && typeof onError === 'function') {
+        onError("追加媒体检测失败: " + e.message);
+      }
+      reject({
+        success: false,
+        connectedCount: 0,
+        message: "追加媒体检测失败: " + e.message
+      });
     }
   });
 }
