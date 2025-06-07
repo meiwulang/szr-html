@@ -5,30 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>飞鼠灵澈实时交互数字人</title>
     <!-- 添加Face-API.js引用 -->
-    <script src="./vendors/face-api/face-api.js"></script>
+    <script src="./vendors/face-api/face-api.js" type="text/javascript" charset="utf-8"></script>
 
     <!-- 数字人启动加载动画 -->
-    <script name="loading" type="module">
+    <!-- <script name="loading" type="module">
         // 导入加载动画组件
-        import LoadingAnimation from './js/components/loading-animation-component.js';
-        
-        // 当页面加载完成后初始化加载动画
-        document.addEventListener('DOMContentLoaded', () => {
-            // 创建加载动画实例
-            const loadingAnimation = new LoadingAnimation({
-                loadingText: '数字人系统初始化中',
-                autoStart: true,
-                loadDuration: 500,
-                duration: 750,
-                onComplete: () => {
-                    console.log('加载动画完成，页面内容已完全显示');
-                }
-            });
-            
-            // 将加载动画实例绑定到window对象，以便其他地方可以访问
-            window.loadingAnimation = loadingAnimation;
-        });
-    </script>
+    </script> -->
 
     <!-- 样式 -->
     <style>
@@ -4656,13 +4638,13 @@
     </div>
 </div>
 
-<script src="./vendors/jquery-2.1.1.min.js"></script>
-<script src="./vendors/pinyin-pro.min.js"></script>
-<script src="./vendors/recorder/recorder-core.js" charset="UTF-8"></script>
-<script src="./vendors/recorder/wav.js" charset="UTF-8"></script>
-<script src="./vendors/recorder/pcm.js" charset="UTF-8"></script>
+<script src="./vendors/jquery-2.1.1.min.js" type="text/javascript" charset="utf-8"></script>
+<script src="./vendors/pinyin-pro.min.js" type="text/javascript" charset="utf-8"></script>
+<script src="./vendors/recorder/recorder-core.js" type="text/javascript" charset="utf-8"></script>
+<script src="./vendors/recorder/wav.js" type="text/javascript" charset="utf-8"></script>
+<script src="./vendors/recorder/pcm.js" type="text/javascript" charset="utf-8"></script>
 <script type="module" src="./config.js"></script>
-<script type="module" src="./main.js"></script>
+<!-- <script type="module" src="./main.js"></script> -->
 
 <!-- UI 与 数字人外观与位置逻辑 -->
 <script name="ui-and-dh-position" type="text/no" charset="utf-8"></script>

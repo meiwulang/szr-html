@@ -30,6 +30,26 @@ import * as webgl from './js/core/webgl.js';
 import { getHotwordsJson } from './js/core/asr.js';
 import { matchWakeWordByPinyin } from './js/core/wake_words.js';
 
+import LoadingAnimation from './js/components/loading-animation-component.js';
+        
+// 当页面加载完成后初始化加载动画
+document.addEventListener('DOMContentLoaded', () => {
+    // 创建加载动画实例
+    const loadingAnimation = new LoadingAnimation({
+        loadingText: '数字人系统初始化中',
+        autoStart: true,
+        loadDuration: 500,
+        duration: 750,
+        onComplete: () => {
+            console.log('加载动画完成，页面内容已完全显示');
+        }
+    });
+    
+    // 将加载动画实例绑定到window对象，以便其他地方可以访问
+    window.loadingAnimation = loadingAnimation;
+});
+
+
 // ASR模块导入
 import { 
     processASRMessage, 

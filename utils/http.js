@@ -7,7 +7,7 @@ const interceptors = {
 };
 
 // 全局 baseURL 变量
-let baseURL = 'http://192.168.3.100:8020';
+let baseURL = `/api`;
 
 /**
  * 设置全局 baseURL

@@ -3,7 +3,7 @@
  * 依赖 face-api.js 库
  */
 
-import { setStorage, getStorage } from '../../utils/storage.js';
+import { setStorage, getStorage } from './storage.js';
 
 // 存储命名空间
 const STORAGE_NAMESPACE = {
