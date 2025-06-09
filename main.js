@@ -1,4 +1,3 @@
-import { STORAGE_NAMESPACE } from './config.js';
 import { getStorage, setStorage } from './utils/storage.js';
 import * as request from './utils/http.js';
 import { detectDominantColor, rgbToHex, hexToRgb } from './utils/graphics.js';
@@ -125,6 +124,9 @@ document.addEventListener('DOMContentLoaded', function() {
     let canvas = null;
     // let gl = null;
     let animationFrameId = null; // 新增：用于存储动画帧请求ID
+
+    // 数字人是否启动完成
+    let isDigitalHumanStarted = false;
 
     // 性能监控相关变量
     let frameCount = 0;
@@ -345,7 +347,7 @@ document.addEventListener('DOMContentLoaded', function() {
         fadeOutTime: 500           // 淡出动画时间(毫秒)
     };
 
-    let techMediaIsClosed = true;
+    // let techMediaIsClosed = true;
 
     // let lastUploadedUrl = null;
 
@@ -357,16 +359,18 @@ document.addEventListener('DOMContentLoaded', function() {
     let isFileMode = false; // 是否为文件模式
     
     // 添加音频音量监测变量
-    var lastAudioVolumeTime = 0; // 上次检测到高音量的时间
-    var lastLowVolumeTime = 0; // 上次检测到低音量的时间
-    var audioVolumeThreshold = 20; // 音量阈值，可根据实际情况调整
-    var micMuteTimeout = null; // 麦克风静音超时计时器
-    var audioCheckInterval = null;
-    var audioContext = null;
-    var audioAnalyser = null;
-    var audioDataArray = null;
-    var isAudioMonitoring = false;
-    var isDHAudioDetecting = false;
+    let isRecordingPausedByUserForDH = true;
+    let isRecordingPausedByUserForMediaTech = true;
+    // var lastAudioVolumeTime = 0; // 上次检测到高音量的时间
+    // var lastLowVolumeTime = 0; // 上次检测到低音量的时间
+    // var audioVolumeThreshold = 20; // 音量阈值，可根据实际情况调整
+    // var micMuteTimeout = null; // 麦克风静音超时计时器
+    // var audioCheckInterval = null;
+    // var audioContext = null;
+    // var audioAnalyser = null;
+    // var audioDataArray = null;
+    // var isAudioMonitoring = false;
+    // var isDHAudioDetecting = false;
 
     // 配置参数
     var micMuteDuration = 3000; // 麦克风静音持续时间(毫秒)
@@ -383,8 +387,8 @@ document.addEventListener('DOMContentLoaded', function() {
     let autoSaveProfile = true;              // 是否自动保存人脸特征
     let faceVerificationTimer = null;         // 人脸验证计时器
     let faceVerificationTimeout = 5000;       // 人脸验证超时时间(毫秒)
+    let isFaceVerifying = false;             // 是否正在人脸验证
     let lastFaceVerificationResult = null;    // 最后一次人脸验证结果
-    let isFaceVerifying = false;
     let faceDetectionSendText = '';
     let currentFaceTextIsSend = false;
 
@@ -523,6 +527,14 @@ document.addEventListener('DOMContentLoaded', function() {
                     dhOffset.x = updateSliderAndInput(els.xOffsetSlider, els.xOffsetValue, centerX);
                     dhOffset.y = updateSliderAndInput(els.yOffsetSlider, els.yOffsetValue, centerY);
 
+                    // 更新定位和大小信息
+                    dhPreviousSizeAndPosition = {
+                        previousWidth: canvasWidth,
+                        previousHeight: canvasHeight,
+                        previousLeft: centerX,
+                        previousTop: centerY
+                    };
+
                     console.log('视频流已渲染，Canvas位置：', centerX, centerY);
 
                     // 在这里添加WebGL初始化代码，就在requestAnimationFrame调用之前
@@ -643,11 +655,11 @@ document.addEventListener('DOMContentLoaded', function() {
                         console.log(`数字人开始说话 (${volume}%)`);
                         
                         // 如果正在录音且未暂停，则暂停录音
-                        if (isRecording && !isRecordingPaused && speakerDetectionEnabled) {
+                        if (isRecording && !isRecordingPaused && speakerDetectionEnabled && !isRecordingPausedByUserForDH) {
                             try {
                                 pauseRecording();
                                 wasPausedBySpeaker = true;
-                                updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 检测到声音播放，录音已暂停</span>`);
+                                updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 检测到数字人正在说话，录音已暂停</span>`);
                             } catch (error) {
                                 console.error('暂停录音失败:', error);
                             }
@@ -657,18 +669,31 @@ document.addEventListener('DOMContentLoaded', function() {
                         console.log('数字人停止说话');
                         
                         // 如果录音是由扬声器检测暂停的，则恢复录音
-                        if (isRecording && isRecordingPaused && wasPausedBySpeaker && speakerDetectionEnabled) {
+                        if (isRecording && isRecordingPaused && wasPausedBySpeaker && speakerDetectionEnabled && !isRecordingPausedByUserForDH) {
                             try {
                                 resumeRecording();
                                 wasPausedBySpeaker = false;
-                                updateASRStatusHTML(`<span style="color:#06b6d4">✓ 声音播放结束，录音已恢复</span>`);
+                                updateASRStatusHTML(`<span style="color:#06b6d4">✓ 数字人停止说话，录音已恢复</span>`);
                             } catch (error) {
                                 console.error('恢复录音失败:', error);
                             }
                         }
                     },
+                    onSpeaking: (volume) => {
+                        // console.log('检测到数字人说话声音:', volume);
+                        // 如果正在录音且未暂停，则暂停录音
+                        if (isRecording && !isRecordingPaused && speakerDetectionEnabled && !isRecordingPausedByUserForDH) {
+                            try {
+                                pauseRecording();
+                                wasPausedBySpeaker = true;
+                                updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 检测到数字人正在说话，录音已暂停</span>`);
+                            } catch (error) {
+                                console.error('暂停录音失败:', error);
+                            }
+                        }
+                    },
                     onError: (error) => {
-                        console.error('扬声器检测错误:', error);
+                        console.error('音频检测错误:', error);
                     }
                 });
 
@@ -687,6 +712,9 @@ document.addEventListener('DOMContentLoaded', function() {
         els.stopButton.style.display = 'inline-block';
 
         await negotiate();
+
+        // 更新数字人是否启动完成的变量
+        isDigitalHumanStarted = true;
 
         // 显示canvas
         els.canvas.classList.add('show');
@@ -715,16 +743,6 @@ document.addEventListener('DOMContentLoaded', function() {
         // 连接ASR
         try {
             await connectASRServer();
-            // 在连接成功后，开始检测音频元素声音
-            // if (els.audioElement) {
-            //     startDetection(els.audioElement)
-            //         .then(() => {
-            //             console.log('开始对扬声器进行检测');
-            //         })
-            //         .catch(err => {
-            //             console.error('启动扬声器检测失败:', err);
-            //         });
-            // }
         } catch (error) {
             console.error('连接ASR失败:', error);
             showToast('连接ASR失败: ' + error.message, 'error');
@@ -750,6 +768,11 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function stop() {
+
+        // 如果数字人未启动完成，则不停止
+        if (!isDigitalHumanStarted) {
+            return;
+        }
 
         // 取消下一个动画帧
         if (animationFrameId) {
@@ -784,6 +807,9 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         
         console.log('所有资源已清理完毕');
+
+        // 更新数字人是否启动完成的变量
+        isDigitalHumanStarted = false;
     }
 
     function drawFrame() {
@@ -980,38 +1006,47 @@ document.addEventListener('DOMContentLoaded', function() {
                             // 检查是否是流式消息的开始
                             handleSystemMessageStream(messageData.url);
                         } else if (messageData.type === 'video' && messageData.url) {
+                            // 先关闭所有的模态框
+                            closeMediaFrameAndResetDH();
                             // 显示视频到媒体框
                             const videoElement = displayAndPlayVideo(messageData.url, els.mediaContent);
                             console.log('视频元素:', videoElement);
                             // 打开媒体框
-                            toggleMediaFrameAndPositionDH();
+                            openMediaFrameAndPositionDH();
+                            closeAllModals();
                             videoElement.addEventListener('timeupdate', function () {
-                                if (videoElement.paused) {
+                                if (videoElement.paused && !isRecordingPausedByUserForMediaTech) {
                                     console.log('视频处于暂停状态');
                                     resumeRecording();
                                     updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 检测到视频声音暂停，录音已恢复</span>`);
-                                } else {
+                                } else if (!isRecordingPausedByUserForMediaTech) {
                                     console.log('视频正在播放');
                                     pauseRecording();
                                     updateASRStatusHTML(`<span style="color:#2ec4b6"> 检测到视频声音播放，录音已暂停</span>`);
                                 }
                             });
                         } else if (messageData.type === 'image' && messageData.url) {
+                            // 先关闭所有的模态框
+                            closeMediaFrameAndResetDH();
                             displayImage(messageData.url, els.mediaContent);
                             // 打开媒体框
-                            toggleMediaFrameAndPositionDH();
+                            openMediaFrameAndPositionDH();
+                            closeAllModals();
                         } else if (messageData.type === 'music' && messageData.url) {
+                            // 先关闭所有的模态框
+                            closeMediaFrameAndResetDH();
                             // 改用现有的方法
                             const audioElement = displayAndPlayAudio(messageData.url, els.mediaContent);
                             console.log('音频元素:', audioElement);
                             // 打开媒体框
-                            toggleMediaFrameAndPositionDH();
+                            openMediaFrameAndPositionDH();
+                            closeAllModals();
                             audioElement.addEventListener('timeupdate', function () {
-                                if (audioElement.paused) {
+                                if (audioElement.paused && !isRecordingPausedByUserForMediaTech) {
                                     console.log('音频处于暂停状态');
                                     resumeRecording();
                                     updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 检测到音频声音暂停，录音已恢复</span>`);
-                                } else {
+                                } else if (!isRecordingPausedByUserForMediaTech) {
                                     console.log('音频正在播放');
                                     pauseRecording();
                                     updateASRStatusHTML(`<span style="color:#2ec4b6"> 检测到音频声音播放，录音已暂停</span>`);
@@ -1208,12 +1243,10 @@ document.addEventListener('DOMContentLoaded', function() {
                                         if (!isWakeUp) {
                                             
                                             // 启动人脸检测循环验证
-                                            if (els.faceVideo && els.faceCanvas) {
-                                                // 显示人脸检测容器
-                                                if (els.faceDetectionContainer) {
-                                                    els.faceDetectionContainer.style.display = 'block';
-                                                }
+                                            if (isDigitalHumanStarted) {
                                                 openFaceDetection();
+                                            } else {
+                                                updateASRStatusHTML(`<span style="color:#ef4444">❌ 数字人未启动完成，请先启动数字人</span>`);
                                             }
 
                                             // 设置为唤醒状态，被搬到initFaceDetectionModule()中
@@ -1236,10 +1269,6 @@ document.addEventListener('DOMContentLoaded', function() {
                                                 console.log('发送失败:', res.message);
                                             }
                                         }
-
-                                        
-                                        
-                                        
                                         // 重置唤醒状态计时器
                                         resetWakeWordTimeout();
                                     // 如果在唤醒状态，
@@ -1247,9 +1276,11 @@ document.addEventListener('DOMContentLoaded', function() {
                                         // 已唤醒状态下的普通对话，正常处理ASR结果
                                         const res = await handleMessageSend(result.text);
                                         if (res && res.code === 0) {
-                                            console.log('唤醒词响应成功:', res.data);
+                                            console.log('发送成功:', res.data);
+                                            // 发送成功后，清空输入框
+                                            els.chatInput.value = '';
                                         } else {
-                                            console.log('唤醒词响应失败:', res.message);
+                                            console.log('发送失败:', res.message);
                                         }
                                         
                                         // 重置唤醒状态计时器，延长唤醒状态
@@ -1406,7 +1437,9 @@ document.addEventListener('DOMContentLoaded', function() {
         // 从UI模块获取输入值
         // const message = els.messageInput.value;
 
-        if (!message || !message.trim()) return; // 不发送空消息
+        if (!message || !message.trim()) {
+            return; // 不发送空消息
+        }
         
         if (message) {
             const interrupt = messageInterrupt;
@@ -2941,7 +2974,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 els.chatModalheader.style.color = '#fff';
                 els.chatContainer.style.color = '#333';
                 els.chatInputArea.style.backgroundColor = `rgba(255, 255, 255, ${opacity})`;
-                els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(74, 144, 226, ${opacity})`;
+                els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(74, 144, 226)`;
                 systemBg = 'rgba(240, 240, 240, 0.9)';
                 systemColor = '#333';
                 userBg = 'rgba(74, 144, 226, 0.9)';
@@ -2961,7 +2994,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 els.chatModalheader.style.color = '#fff';
                 els.chatContainer.style.color = '#fff';
                 els.chatInputArea.style.backgroundColor = `rgba(13, 17, 21, ${opacity})`;
-                els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(33, 37, 41, ${opacity})`;
+                els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(33, 37, 41)`;
                 // 
                 systemBg = 'rgba(52, 58, 64, 0.9)';
                 systemColor = '#fff';
@@ -2982,7 +3015,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 els.chatModalheader.style.color = '#fff';
                 els.chatContainer.style.color = '#333';
                 els.chatInputArea.style.backgroundColor = `rgba(74, 144, 226, ${opacity})`;
-                els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(224, 247, 250, ${opacity})`;
+                els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(224, 247, 250})`;
                 // els.sendMessageButtonInChatModal.style.color = '#fff';
                 systemBg = 'rgba(240, 248, 255, 0.9)';
                 systemColor = '#333';
@@ -3011,7 +3044,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 els.chatModalheader.style.color = '#fff';
                 els.chatContainer.style.color = '#333';
                 els.chatInputArea.style.backgroundColor = `rgba(76, 175, 80, ${opacity})`;
-                els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(232, 245, 233, ${opacity})`;
+                els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(232, 245, 233)`;
                 systemBg = 'rgba(240, 248, 240, 0.9)';
                 systemColor = '#333';
                 userBg = 'rgba(76, 175, 80, 0.9)';
@@ -3044,7 +3077,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 els.chatModalheader.style.cssText = '';
                 els.chatContainer.style.color = '';
                 els.chatInputArea.style.backgroundColor = `rgba(255, 255, 255, ${opacity})`;
-                els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(74, 144, 226, ${opacity})`;
+                els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(74, 144, 226)`;
                 systemBg = 'rgba(240, 240, 240, 0.9)';
                 systemColor = '#333';
                 userBg = 'rgba(74, 144, 226, 0.9)';
@@ -3122,8 +3155,10 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
-    function toggleMediaFrameAndPositionDH() {
-        const mediaPosition = toggleMediaFrame(techMediaPositionMode);
+    function openMediaFrameAndPositionDH() {
+        // 打开媒体框
+        const mediaPosition = openMediaFrame(techMediaPositionMode);
+        // 数字人随媒体框位置变化，
         // 数字人随媒体框位置变化，
         if (mediaPosition === 1) {
             // 数字人左上角
@@ -3135,12 +3170,11 @@ document.addEventListener('DOMContentLoaded', function() {
             //     previousTop: precisionPosition.previousTop,
             // }
             if (window.innerWidth < 768) {
-                dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'center-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+                positionAndResizeElement(els.canvas, 'center-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
             } else {
-                dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'right-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+                positionAndResizeElement(els.canvas, 'right-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
             }
             // 将toggleMediaFrame的文本改为关闭媒体框
-            els.toggleMediaFrame.textContent = '关闭媒体框';
         } else if (mediaPosition === 2) {
             // 数字人右上角
             // const precisionPosition = positionModeElement(els.canvas, dhOffset, dhOffsetElements, 'left-bottom', 0, 0, 0.1);
@@ -3151,53 +3185,47 @@ document.addEventListener('DOMContentLoaded', function() {
             //     previousTop: precisionPosition.previousTop,
             // }
             if (window.innerWidth < 768) {
-                dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'center-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+                positionAndResizeElement(els.canvas, 'center-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
             } else {
-                dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'left-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+                positionAndResizeElement(els.canvas, 'left-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
             }
-            // 将toggleMediaFrame的文本改为关闭媒体框
-            els.toggleMediaFrame.textContent = '关闭媒体框';
         } else if (mediaPosition === 3) {
             // 数字人顶部
             if (window.innerWidth >= 768) {
                 // 随机左下或右下
                 const random = Math.random();
                 if (random < 0.5) {
-                    dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'left-bottom', dhOffset, dhSize, dhOffsetElements, 0, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height, 0);
+                    positionAndResizeElement(els.canvas, 'left-bottom', dhOffset, dhSize, dhOffsetElements, 0, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height, 0);
                 } else {
-                    dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'right-bottom', dhOffset, dhSize, dhOffsetElements, 0, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+                    positionAndResizeElement(els.canvas, 'right-bottom', dhOffset, dhSize, dhOffsetElements, 0, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
                 } 
             } else {
-                dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'center-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+                positionAndResizeElement(els.canvas, 'center-bottom', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
             }
-            // 将toggleMediaFrame的文本改为关闭媒体框
-            els.toggleMediaFrame.textContent = '关闭媒体框';
         } else if (mediaPosition === 4) {
             // 数字人中部
             if (window.innerWidth >= 768) {
                 // 随机左下或右下
                 const random = Math.random();
                 if (random < 0.5) {
-                    dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'left-bottom', dhOffset, dhSize, dhOffsetElements, 0, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+                    positionAndResizeElement(els.canvas, 'left-bottom', dhOffset, dhSize, dhOffsetElements, 0, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
                 } else {
-                    dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'right-bottom', dhOffset, dhSize, dhOffsetElements, 0, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+                    positionAndResizeElement(els.canvas, 'right-bottom', dhOffset, dhSize, dhOffsetElements, 0, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
                 }
             } else {
-                dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'center', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
+                positionAndResizeElement(els.canvas, 'center', dhOffset, dhSize, dhOffsetElements, dhMarginXForTechMedia, dhMarginYForTechMedia, 0.1, null, dhSizeForTechMedia.width, dhSizeForTechMedia.height);
             }
-            // 将toggleMediaFrame的文本改为关闭媒体框
-            els.toggleMediaFrame.textContent = '关闭媒体框';
         } else if (mediaPosition === 0) {
             // 恢复数字人位置
-            dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, null, dhOffset, dhSize, dhOffsetElements, 0, 0, 0.1, null, dhPreviousSizeAndPosition.previousWidth, dhPreviousSizeAndPosition.previousHeight, dhPreviousSizeAndPosition.previousLeft, dhPreviousSizeAndPosition.previousTop);
+            positionAndResizeElement(els.canvas, null, dhOffset, dhSize, dhOffsetElements, 0, 0, 0.1, null, dhPreviousSizeAndPosition.previousWidth, dhPreviousSizeAndPosition.previousHeight, dhPreviousSizeAndPosition.previousLeft, dhPreviousSizeAndPosition.previousTop);
         } 
-        // 将toggleMediaFrame的文本改为打开媒体框
-        els.toggleMediaFrame.textContent = '打开媒体框';
+        // 媒体框已打开
+        console.log('媒体框已打开');
     }
 
-
-    // 供媒体框使用的方法
-    function toggleMediaFrame(positionMode = 6) {
+    function openMediaFrame(positionMode = 6) {
+        // 打开媒体框
+        console.log('进入openMediaFrame方法');
 
         if (window.innerWidth < 768) {
             // 将所有的非3和4的转为3，4
@@ -3208,113 +3236,103 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const frame = els.mediaFrame;
         
-        if (isAnimating) return;
+        // if (isAnimating) return;
         
-        if (frame.classList.contains('active')) {
-            closeClearMeFAndDHReset();
-            return 0; // 返回0表示关闭
-        } else {
-            
-            if (!techMediaIsClosed) {
-                return;
-            }
-            isAnimating = true;
-            frame.classList.remove('active');
-            frame.offsetHeight; // 强制重排
-            
-            frame.classList.remove('anim-scale', 'anim-rotate', 'anim-slide', 'anim-flip', 
-                                'anim-bounce', 'anim-fade');
-            frame.classList.add('anim-' + currentAnimation);
-            
-            frame.classList.remove('position-left', 'position-right');
-            
-            // 根据positionMode决定位置
-            let actualPosition = 0; // 1代表左，2代表右
-            
-            switch(positionMode) {
-                case 0: // 随机左右
-                    actualPosition = Math.random() > 0.5 ? 2 : 1;
-                    frame.classList.add(actualPosition === 2 ? 'position-right' : 'position-left');
-                    break;
-                case 1: // 总是左边
-                    actualPosition = 1;
-                    frame.classList.add('position-left');
-                    break;
-                case 2: // 总是右边
-                    actualPosition = 2;
-                    frame.classList.add('position-right');
-                    break;
-                case 3: // 手机端顶部
-                    actualPosition = 3;
-                    frame.classList.add('position-top');
-                    break;
-                case 4: // 手机端中部
-                    actualPosition = 4;
-                    frame.classList.add('position-center');
-                    break;
-                case 6: // 左右交替(默认行为)
-                default:
-                    actualPosition = positionToggle ? 2 : 1;
-                    frame.classList.add(positionToggle ? 'position-right' : 'position-left');
-                    positionToggle = !positionToggle; // 切换状态，为下次做准备
-                    break;
-            }
-            
-            requestAnimationFrame(() => {
-                frame.classList.add('active');
-            });
-            
-            startParticleCascade();
-            
-            frame.addEventListener('transitionend', function handler() {
-                isAnimating = false;
-                frame.removeEventListener('transitionend', handler);
-            });
-
-            techMediaIsClosed = false;
-            return actualPosition; // 返回实际位置：1代表左，2代表右
+        console.log('开始打开媒体框');
+        
+        // if (!techMediaIsClosed) {
+        //     return;
+        // }
+        // isAnimating = true;
+        frame.classList.remove('active');
+        frame.offsetHeight; // 强制重排
+        
+        frame.classList.remove('anim-scale', 'anim-rotate', 'anim-slide', 'anim-flip', 
+                            'anim-bounce', 'anim-fade');
+        frame.classList.add('anim-' + currentAnimation);
+        
+        frame.classList.remove('position-left', 'position-right');
+        
+        // 根据positionMode决定位置
+        let actualPosition = 0; // 1代表左，2代表右
+        
+        switch(positionMode) {
+            case 0: // 随机左右
+                actualPosition = Math.random() > 0.5 ? 2 : 1;
+                frame.classList.add(actualPosition === 2 ? 'position-right' : 'position-left');
+                break;
+            case 1: // 总是左边
+                actualPosition = 1;
+                frame.classList.add('position-left');
+                break;
+            case 2: // 总是右边
+                actualPosition = 2;
+                frame.classList.add('position-right');
+                break;
+            case 3: // 手机端顶部
+                actualPosition = 3;
+                frame.classList.add('position-top');
+                break;
+            case 4: // 手机端中部
+                actualPosition = 4;
+                frame.classList.add('position-center');
+                break;
+            case 6: // 左右交替(默认行为)
+            default:
+                actualPosition = positionToggle ? 2 : 1;
+                frame.classList.add(positionToggle ? 'position-right' : 'position-left');
+                positionToggle = !positionToggle; // 切换状态，为下次做准备
+                break;
         }
+        
+        requestAnimationFrame(() => {
+            frame.classList.add('active');
+        });
+        
+        startParticleCascade();
+        
+        frame.addEventListener('transitionend', function handler() {
+            // isAnimating = false;
+            frame.removeEventListener('transitionend', handler);
+        });
+
+        return actualPosition; // 返回实际位置：1代表左，2代表右
     }
 
     function closeClearMeFAndDHReset() {
-        if (techMediaIsClosed) {
-            return;
-        }
         closeAndClearMediaFrame()
         // 数字人恢复位置
-        dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, null, dhOffset, dhSize, dhOffsetElements, 0, 0, 0.1, null, dhPreviousSizeAndPosition.previousWidth, dhPreviousSizeAndPosition.previousHeight, dhPreviousSizeAndPosition.previousLeft, dhPreviousSizeAndPosition.previousTop);
+        positionAndResizeElement(els.canvas, null, dhOffset, dhSize, dhOffsetElements, 0, 0, 0.1, null, dhPreviousSizeAndPosition.previousWidth, dhPreviousSizeAndPosition.previousHeight, dhPreviousSizeAndPosition.previousLeft, dhPreviousSizeAndPosition.previousTop);
     }
 
-    function closeAndClearMediaFrame() {
-        if (techMediaIsClosed) {
-            return;
-        }
+    function closeAndClearMediaFrame( timeOut = techMediaPlaySettings.fadeOutTime) {
         // 关闭媒体框
         closeMediaFrame();
         // 延迟淡出动画长度再清空媒体框
         setTimeout(() => {
             resetUploadZone();
-        }, techMediaPlaySettings.fadeOutTime);
+            console.log('清空媒体框');
+        }, timeOut);
     }
 
     function closeMediaFrameAndResetDH() {
-        if (techMediaIsClosed) {
-            return;
-        }
         closeMediaFrame()
         // 数字人恢复位置
-        dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, null, dhOffset, dhSize, dhOffsetElements, 0, 0, 0.1, null, dhPreviousSizeAndPosition.previousWidth, dhPreviousSizeAndPosition.previousHeight, dhPreviousSizeAndPosition.previousLeft, dhPreviousSizeAndPosition.previousTop);
+        positionAndResizeElement(els.canvas, null, dhOffset, dhSize, dhOffsetElements, 0, 0, 0.1, null, dhPreviousSizeAndPosition.previousWidth, dhPreviousSizeAndPosition.previousHeight, dhPreviousSizeAndPosition.previousLeft, dhPreviousSizeAndPosition.previousTop);
     }
 
     function closeMediaFrame() {
-        if (techMediaIsClosed) {
+        // if (techMediaIsClosed) {
+        //     return;
+        // }
+        if (!els.mediaFrame.classList.contains('active')) {
             return;
         }
         const frame = els.mediaFrame;
         
-        if (isAnimating) return;
+        // if (isAnimating) return;
         
-        isAnimating = true;
+        // isAnimating = true;
         frame.classList.remove('active');
         stopParticleCascade();
         
@@ -3324,11 +3342,12 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         
         frame.addEventListener('transitionend', function handler() {
-            isAnimating = false;
+            // isAnimating = false;
             frame.removeEventListener('transitionend', handler);
         });
 
-        techMediaIsClosed = true;
+        // techMediaIsClosed = true;
+        console.log('媒体框关闭');
     }
 
     
@@ -4076,6 +4095,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (!requireFaceVerification) {
                         closeFaceDetection();
                     }
+
                     // 延迟1s后显示已唤醒
                     setTimeout(() => {
                         updateASRStatusHTML(`<span style="color:#06b6d4">✓ 数字人已唤醒，请开始对话</span>`);
@@ -4371,9 +4391,17 @@ document.addEventListener('DOMContentLoaded', function() {
             updateASRStatusHTML(`<span style="color:#06b6d4">⏱️ 正在进行人脸验证，请看向摄像头...</span>`);
             
             // 显示检测框
-            if (els.faceDetectionContainer) {
-                els.faceDetectionContainer.style.display = 'block';
-            }
+            els.faceDetectionContainer.style.display = 'block';
+
+            isFaceVerifying = true;
+
+            // 开始计时关闭人脸检测
+            setTimeout(() => {
+                const isClosed = closeFaceDetection();
+                if (isClosed) {
+                    updateASRStatusHTML(`<span style="color:#ef4444">❌ 人脸验证超时，请重新验证</span>`);
+                }
+            }, faceVerificationTimeout);
 
             return true;
         } catch (error) {
@@ -4386,7 +4414,10 @@ document.addEventListener('DOMContentLoaded', function() {
     /**
      * 隐藏人脸检测框
      */
-    function closeFaceDetection(timeOut = 1000) {
+    function closeFaceDetection(timeOut = 0) {
+        if (!isFaceVerifying) {
+            return false;
+        }
         // 延迟关闭
         setTimeout(() => {
             // 隐藏容器
@@ -4401,7 +4432,10 @@ document.addEventListener('DOMContentLoaded', function() {
             closeCamera();
             
             saveFaceDetectionConfig();
+
+            isFaceVerifying = false;
         }, timeOut);
+        return true;
     }
 
     /**
@@ -4411,6 +4445,47 @@ document.addEventListener('DOMContentLoaded', function() {
         if (confirm('确定要清除所有已保存的人脸数据吗？此操作不可恢复。')) {
             clearAllFaceProfiles();
             showToast('已清除所有人脸数据', 'success');
+        }
+    }
+
+    function closeAllModals() {
+        // 先关闭所有的模态框
+        closeChatModal();
+        closeSettingsModal();
+        closeTestModal();
+    }
+
+    function closeChatModal() {
+        const chatModal = els.chatModal;
+        if (chatModal.classList.contains('show')) {
+            chatModal.classList.remove('show');
+        }
+    }
+
+    function closeSettingsModal() {
+        const settingsModal = els.settingsModal;
+        const settingsModalToggle = els.settingsModalToggle;
+        if (settingsModal) {
+            // 如果当前是展开状态，先显示元素，然后再添加expanded类
+            if (settingsModal.classList.contains('expanded')) {
+                // 移除expanded类，触发收起动画
+                settingsModal.classList.remove('expanded');
+                settingsModalToggle.classList.remove('expanded');
+                
+                // 延迟隐藏，等待关闭动画完成
+                setTimeout(() => {
+                    if (!settingsModal.classList.contains('expanded')) {
+                        settingsModal.style.display = 'none';
+                    }
+                }, 300);
+            }
+        }
+    }
+
+    function closeTestModal() {
+        const testModal = els.testModal;
+        if (testModal.classList.contains('show')) {
+            testModal.classList.remove('show');
         }
     }
 
@@ -4559,20 +4634,31 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // 设置模态框的显示逻辑 
         // 添加设置模态框展开/收起功能
+        // 添加设置模态框展开/收起功能
         els.settingsModalToggle.addEventListener('click', function() {
             const settingsModal = els.settingsModal;
             if (settingsModal) {
-                // 切换expanded类
-                settingsModal.classList.toggle('expanded');
-                this.classList.toggle('expanded');
-                
-                // 如果模态框被展开，需要确保其显示出来
-                if (settingsModal.classList.contains('expanded')) {
-                    
+                // 如果当前是收起状态，先显示元素，然后再添加expanded类
+                if (!settingsModal.classList.contains('expanded')) {
+                    // 先设置display为block
                     settingsModal.style.display = 'block';
+                    
+                    // 强制浏览器重排，确保过渡动画生效
+                    void settingsModal.offsetHeight;
+                    
+                    // 然后添加expanded类
+                    requestAnimationFrame(() => {
+                        settingsModal.classList.add('expanded');
+                        this.classList.add('expanded');
+                    });
+                    
                     // 延迟确保位置在视口内
                     setTimeout(() => windowResizeHandler(settingsModal, 0), 50);
                 } else {
+                    // 移除expanded类，触发收起动画
+                    settingsModal.classList.remove('expanded');
+                    this.classList.remove('expanded');
+                    
                     // 延迟隐藏，等待关闭动画完成
                     setTimeout(() => {
                         if (!settingsModal.classList.contains('expanded')) {
@@ -4585,21 +4671,43 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // 修改设置按钮点击事件，适应新的模态框样式
         els.settingsButton.addEventListener('click', function() {
-            const settingsModal = document.getElementById('settings-modal');
-            const settingsModalToggle = document.getElementById('settings-modal-toggle');
-            if (settingsModal && settingsModalToggle) {
-                settingsModal.style.display = 'block';
-                settingsModal.classList.add('expanded');
-                settingsModalToggle.classList.add('expanded');
-                // 模态框显示后立即检查并调整位置，确保在视口内
-                setTimeout(() => windowResizeHandler(settingsModal, 0), 50);
+            const settingsModal = els.settingsModal;
+            if (settingsModal) {
+                // 如果当前是收起状态，先显示元素，然后再添加expanded类
+                if (!settingsModal.classList.contains('expanded')) {
+                    // 先设置display为block
+                    settingsModal.style.display = 'block';
+                    
+                    // 强制浏览器重排，确保过渡动画生效
+                    void settingsModal.offsetHeight;
+                    
+                    // 然后添加expanded类
+                    requestAnimationFrame(() => {
+                        settingsModal.classList.add('expanded');
+                        this.classList.add('expanded');
+                    });
+                    
+                    // 延迟确保位置在视口内
+                    setTimeout(() => windowResizeHandler(settingsModal, 0), 50);
+                } else {
+                    // 移除expanded类，触发收起动画
+                    settingsModal.classList.remove('expanded');
+                    this.classList.remove('expanded');
+                    
+                    // 延迟隐藏，等待关闭动画完成
+                    setTimeout(() => {
+                        if (!settingsModal.classList.contains('expanded')) {
+                            settingsModal.style.display = 'none';
+                        }
+                    }, 300);
+                }
             }
         });
         
         // 修改关闭按钮事件，适应新的模态框样式
         els.closeModalButton.addEventListener('click', function() {
-            const settingsModal = document.getElementById('settings-modal');
-            const settingsModalToggle = document.getElementById('settings-modal-toggle');
+            const settingsModal = els.settingsModal;
+            const settingsModalToggle = els.settingsModalToggle;
             if (settingsModal && settingsModalToggle) {
                 settingsModal.classList.remove('expanded');
                 settingsModalToggle.classList.remove('expanded');
@@ -4687,25 +4795,28 @@ document.addEventListener('DOMContentLoaded', function() {
             // setupCanvasSize(400, 720, true, true, true, 1000, 'center', 0.1);
             // positionAndResizeDigitalHuman('left-top', 500, 900, 0, 0, 0.1);
             // 通过 positionAndResizeElement 返回值获取动画前的位置
-            dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'left-bottom', dhOffset, dhSize, dhOffsetAndSizeElements, 0, 0, 0.1, null, 1, 1);
+            // dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, 'left-bottom', dhOffset, dhSize, dhOffsetAndSizeElements, 0, 0, 0.1, null, 1, 1);
+            dhPreviousSizeAndPosition = positionModeElement(els.canvas, dhOffset, dhOffsetElements, 'left-bottom', 0, 0, 0.1);
             console.log("动画前的位置：", dhPreviousSizeAndPosition);
             // 获取动画后的位置
         });
         els.positionCenterMiddle.addEventListener('click', function() {
             // positionModeElement(els.canvas, dhOffset, dhOffsetElements, 'center', 0, 0, 0.1);
-            const targetOffset = {
-                x: dhPreviousSizeAndPosition.previousLeft,
-                y: dhPreviousSizeAndPosition.previousTop,
-            };
-            const targetSize = {
-                width: dhPreviousSizeAndPosition.previousWidth,
-                height: dhPreviousSizeAndPosition.previousHeight,
-            };
-            dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, null, dhOffset, dhSize, dhOffsetAndSizeElements, 0, 0, 0.1, null, targetSize.width, targetSize.height, targetOffset.x, targetOffset.y);
+            // const targetOffset = {
+            //     x: dhPreviousSizeAndPosition.previousLeft,
+            //     y: dhPreviousSizeAndPosition.previousTop,
+            // };
+            // const targetSize = {
+            //     width: dhPreviousSizeAndPosition.previousWidth,
+            //     height: dhPreviousSizeAndPosition.previousHeight,
+            // };
+            // dhPreviousSizeAndPosition = positionAndResizeElement(els.canvas, null, dhOffset, dhSize, dhOffsetAndSizeElements, 0, 0, 0.1, null, targetSize.width, targetSize.height, targetOffset.x, targetOffset.y);
+            dhPreviousSizeAndPosition = positionModeElement(els.canvas, dhOffset, dhOffsetElements, 'center', 0, 0, 0.1);
         });
         els.positionCenterBottom.addEventListener('click', function() {
             // const precisionPosition = positionModeElement(els.canvas, dhOffset, dhOffsetElements, 'center-bottom', 0, 0, 0.1);
-            dhPreviousSizeAndPosition = resetDigitalHuman();
+            // dhPreviousSizeAndPosition = resetDigitalHuman();
+            dhPreviousSizeAndPosition = positionModeElement(els.canvas, dhOffset, dhOffsetElements, 'center-bottom', 0, 0, 0.1);
             console.log("dhPreviousSizeAndPosition:", dhPreviousSizeAndPosition);
         });
         els.positionRightBottom.addEventListener('click', function() {
@@ -4901,11 +5012,17 @@ document.addEventListener('DOMContentLoaded', function() {
 
         els.testButton.addEventListener('click', function() {
             // 和settings-button一样，打开一个modal
-            els.testModal.classList.add('show');
+            if (els.testModal.classList.contains('show')) {
+                els.testModal.classList.remove('show');
+            } else {
+                els.testModal.classList.add('show');
+            }
         });
 
         els.closeTestModalButton.addEventListener('click', function() {
-            els.testModal.classList.remove('show');
+            if (els.testModal.classList.contains('show')) {
+                els.testModal.classList.remove('show');
+            }
         });
         
         els.closeTestModalButton.addEventListener('touchend', function(e) {
@@ -4996,6 +5113,8 @@ document.addEventListener('DOMContentLoaded', function() {
             if (res && res.code === 0) {
                 chatInputValue = null;
                 clearInChatMessageInput();
+            } else {
+                showToast('发送失败' + (res && res.message || ''), 'error');
             }
         });
 
@@ -5054,12 +5173,22 @@ document.addEventListener('DOMContentLoaded', function() {
         let clearChatModalDraggingEventHandle = null;
         
         els.hideHeaderCheckbox.addEventListener('change', function() {
+            // 改为添加类
             if (this.checked) {
-                els.chatModalheader.style.display = 'none';
-                clearChatModalDraggingEventHandle = addDraggingEventHandle(els.chatModal, els.chatModal, chatModalOffset, true, 'draggable', 'dragging');
+                els.chatModalheader.classList.add('hide');
+                clearChatModalDraggingEventHandle = addDraggingEventHandle(els.chatModal, els.chatContainer, chatModalOffset, true, 'draggable', 'dragging');
             } else {
-                els.chatModalheader.style.display = 'flex';
+                els.chatModalheader.classList.remove('hide');
                 clearChatModalDraggingEventHandle();
+            }
+        });
+
+        els.hideChatAreaCheckbox.addEventListener('change', function() {
+            // 改为添加类
+            if (this.checked) {
+                els.chatInputArea.classList.add('hide');
+            } else {
+                els.chatInputArea.classList.remove('hide');
             }
         });
 
@@ -5071,7 +5200,7 @@ document.addEventListener('DOMContentLoaded', function() {
             els.chatModal.style.backgroundColor = `rgba(${originalModalRGB}, ${chatModalOpacity})`;
             els.chatModalheader.style.backgroundColor = `rgba(${originalHeaderRGB}, ${chatModalOpacity})`;
             els.chatInputArea.style.backgroundColor = `rgba(${originalInputAreaRGB}, ${chatModalOpacity})`;
-            els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(${originalChatSendButtonRGB}, ${chatModalOpacity})`;
+            els.sendMessageButtonInChatModal.style.backgroundColor = `rgba(${originalChatSendButtonRGB})`;
 
             // 同步更新容器透明度控件
             containerOpacity = chatModalOpacity;
@@ -5218,19 +5347,23 @@ document.addEventListener('DOMContentLoaded', function() {
         // --- 媒体框基本控制 ---
         if (els.toggleMediaFrame && !els.toggleMediaFrame._clickEventListenerAttached) {
             els.toggleMediaFrame.addEventListener('click', () => {
-                toggleMediaFrameAndPositionDH();
+                openMediaFrameAndPositionDH();
             });
             els.toggleMediaFrame._clickEventListenerAttached = true;
         }
 
         if (els.mediaFrameCloseButton && !els.mediaFrameCloseButton._clickEventListenerAttached) {
             els.mediaFrameCloseButton.addEventListener('click', () => {
-                closeClearMeFAndDHReset();
-
-                els.toggleMediaFrame.textContent = '打开媒体框';
-                
+                closeClearMeFAndDHReset();                
             });
             els.mediaFrameCloseButton._clickEventListenerAttached = true;
+        }
+
+        if (els.closeMediaFrame && !els.closeMediaFrame._clickEventListenerAttached) {
+            els.closeMediaFrame.addEventListener('click', () => {
+                closeMediaFrame();
+            });
+            els.closeMediaFrame._clickEventListenerAttached = true;
         }
         
         // 添加媒体移除按钮的点击事件
@@ -5382,7 +5515,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // 人脸检测间隔滑块
         els.faceDetectionInterval.addEventListener('input', function() {
             const value = parseInt(this.value);
-            els.faceDetectionIntervalValue.textContent = `${value} ms`;
+            els.faceDetectionIntervalValue.value = value;
             faceDetectionInterval = value;
             setDetectionInterval(value);
             saveFaceDetectionConfig();
@@ -5391,12 +5524,18 @@ document.addEventListener('DOMContentLoaded', function() {
         // 人脸验证阈值滑块
         els.faceVerificationThreshold.addEventListener('input', function() {
             const value = parseFloat(this.value);
-            els.faceVerificationThresholdValue.textContent = value.toFixed(2);
+            els.faceVerificationThresholdValue.value = value.toFixed(2);
             faceVerificationThreshold = value;
             setVerificationThreshold(value);
             saveFaceDetectionConfig();
         });
 
+        // 人脸验证超时时间滑块
+        els.faceVerificationTimeout.addEventListener('input', function() {
+            const value = parseInt(this.value);
+            els.faceVerificationTimeoutValue.value = value;
+            faceVerificationTimeout = value;
+        });
         // 关闭人脸检测框按钮
         els.faceCloseBtn.addEventListener('click', function() {
             // stopFaceDetection();
@@ -5411,6 +5550,15 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // tabs横向滚动
         els.tabsContainer.addEventListener('wheel', function(e) {
+            // 阻止默认垂直滚动
+            e.preventDefault();
+            
+            // 将垂直滚动转换为水平滚动
+            const scrollAmount = e.deltaY || e.deltaX;
+            this.scrollLeft += scrollAmount;
+        }, { passive: false });
+
+        els.testModalTabs.addEventListener('wheel', function(e) {
             // 阻止默认垂直滚动
             e.preventDefault();
             

@@ -5,7 +5,7 @@ const CopyPlugin = require('copy-webpack-plugin');
 module.exports = {
   entry: './main.js',
   output: {
-    filename: 'bundle.js',
+    filename: 'main.js',
     path: path.resolve(__dirname, 'dist'),
     clean: true
   },
@@ -41,6 +41,7 @@ module.exports = {
         { from: "static", to: "static" },
         { from: "vendors", to: "vendors" },
         { from: "config.js", to: "config.js" },
+        { from: "favicon.ico", to: "favicon.ico" },
         // 其他需要直接复制的静态文件夹
       ],
     }),

@@ -25,6 +25,7 @@ let lastSoundTime = 0;
 // 事件回调
 let onSpeakingStart = null; // 开始发声时的回调
 let onSpeakingEnd = null; // 结束发声时的回调
+let onSpeaking = null; // 每次检测到声音超过阈值的生命周期回调
 let onVolumeChange = null; // 音量变化时的回调
 let onError = null; // 错误回调
 
@@ -39,6 +40,7 @@ let onError = null; // 错误回调
  * @param {number} [options.fftSize=1024] FFT大小
  * @param {Function} [options.onSpeakingStart] 开始发声回调
  * @param {Function} [options.onSpeakingEnd] 结束发声回调
+ * @param {Function} [options.onSpeaking] 每次检测到声音超过阈值的生命周期回调
  * @param {Function} [options.onVolumeChange] 音量变化回调，参数为音量值(0-100)
  * @param {Function} [options.onError] 错误回调
  * @returns {boolean} 初始化是否成功
@@ -56,6 +58,7 @@ export function initDetector(options = {}) {
     // 设置回调函数
     onSpeakingStart = options.onSpeakingStart;
     onSpeakingEnd = options.onSpeakingEnd;
+    onSpeaking = options.onSpeaking;
     onVolumeChange = options.onVolumeChange;
     onError = options.onError;
     
@@ -380,6 +383,11 @@ function startAnalysing() {
         if (onSpeakingStart && typeof onSpeakingStart === 'function') {
           onSpeakingStart(volume);
         }
+      }
+
+      // 每次检测到声音超过阈值的生命周期回调
+      if (onSpeaking && typeof onSpeaking === 'function') {
+        onSpeaking(volume);
       }
     } else if (isSpeaking && now - lastSoundTime > speakingHoldTime) {
       // 超过保持时间没有检测到声音，触发结束发声事件

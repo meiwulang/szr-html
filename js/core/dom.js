@@ -115,6 +115,8 @@ function cacheElements() {
     elements.faceDetectionIntervalValue = document.getElementById('face-detection-interval-value');
     elements.faceVerificationThreshold = document.getElementById('face-verification-threshold');
     elements.faceVerificationThresholdValue = document.getElementById('face-verification-threshold-value');
+    elements.faceVerificationTimeout = document.getElementById('face-verification-timeout');
+    elements.faceVerificationTimeoutValue = document.getElementById('face-verification-timeout-value');
     elements.faceClearProfilesBtn = document.getElementById('face-clear-profiles-btn');
     
     // 人脸注册对话框
@@ -189,6 +191,7 @@ function cacheElements() {
     elements.messageOpacitySlider = document.getElementById('messageOpacitySlider');
     elements.messageOpacityValue = document.getElementById('messageOpacityValue');
     elements.hideHeaderCheckbox = document.getElementById('hideHeaderSwitch');
+    elements.hideChatAreaCheckbox = document.getElementById('hideChatAreaSwitch');
     elements.sendMessageBtn = document.getElementById('sendMessage');
     elements.chatModalheader = document.querySelector('.chat-modal-header');
     elements.chatContainer = document.getElementById('chatContainer');
@@ -301,9 +304,11 @@ function cacheElements() {
     elements.testButton = document.getElementById('test-button');
     elements.testModal = document.getElementById('test-modal');
     elements.testModalHeader = document.getElementById('test-modal-drag-handle');
+    elements.testModalTabs = document.querySelector('.tabs[data-modal="test"]');
     elements.closeTestModalButton = document.getElementById('close-test-modal');
     elements.fileInput = document.getElementById('fileInput');
     elements.toggleMediaFrame = document.getElementById('toggle-media-frame');
+    elements.closeMediaFrame = document.getElementById('close-media-frame');
     elements.mediaFrameCloseButton = document.getElementById('mediaFrameCloseButton');
     elements.animationButtons = document.querySelectorAll('.animation-button');
 }
