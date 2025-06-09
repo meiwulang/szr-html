@@ -99,6 +99,9 @@ export function webglDrawFrame(videoElement, renderWidth, renderHeight, bgColorR
         // 设置视频纹理
         gl.bindTexture(gl.TEXTURE_2D, videoTexture); 
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, videoElement);
+
+        // 确保使用正确的程序，避免打包时被乱排
+        gl.useProgram(program);
         
         // 设置着色器变量
         const positionLocation = gl.getAttribLocation(program, "a_position");

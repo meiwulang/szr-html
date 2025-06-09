@@ -359,8 +359,8 @@ document.addEventListener('DOMContentLoaded', function() {
     let isFileMode = false; // 是否为文件模式
     
     // 添加音频音量监测变量
-    let isRecordingPausedByUserForDH = true;
-    let isRecordingPausedByUserForMediaTech = true;
+    let isRecordingPausedByUserForDH = false;
+    let isRecordingPausedByUserForMediaTech = false;
     // var lastAudioVolumeTime = 0; // 上次检测到高音量的时间
     // var lastLowVolumeTime = 0; // 上次检测到低音量的时间
     // var audioVolumeThreshold = 20; // 音量阈值，可根据实际情况调整
@@ -628,7 +628,6 @@ document.addEventListener('DOMContentLoaded', function() {
                             gl_FragColor = vec4(finalColor, alpha * color.a);
                         }
                     `;
-
 
                     // 检查是否应该使用WebGL (从UI设置中获取)
                     const webglSupported = webgl.initWebGLContext(els.canvas, vertexShaderSource, fragmentShaderSource, true);
