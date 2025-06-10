@@ -23,16 +23,16 @@ const faceProfiles = {
  * @param {string} MODEL_URL 模型文件路径，例如 './vendors/face-api/models/'
  * @returns {Promise<boolean>} 加载是否成功
  */
-export async function loadFaceApiModels(MODEL_URL) {
+export async function loadFaceApiModels(tinyFaceDetectorModelURL, faceLandmark68NetModelURL, faceRecognitionNetModelURL) {
     try {
         // 加载基本的人脸检测模型
-        await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+        await faceapi.nets.tinyFaceDetector.loadFromUri(tinyFaceDetectorModelURL);
         
         // 加载人脸特征点模型（用于更精确的检测）
-        await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+        await faceapi.nets.faceLandmark68Net.loadFromUri(faceLandmark68NetModelURL);
         
         // 加载人脸识别模型（用于身份验证）
-        await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
+        await faceapi.nets.faceRecognitionNet.loadFromUri(faceRecognitionNetModelURL);
         
         console.log('人脸检测模型加载成功');
         faceApiLoaded = true;

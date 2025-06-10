@@ -107,6 +107,10 @@ let speakerHoldTime = 300; // 声音停止后等待恢复的时间(毫秒)
 
 let customWakeupWord = '小飞鼠';
 
+// 定义知识库相关变量
+let dbConnections = [];
+let uploadedKnowledgeFiles = [];
+
 // 全局拖动状态变量
 window.isDragging = false;
 window.activeDragInstanceId = null;
@@ -1039,6 +1043,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             // 打开媒体框
                             openMediaFrameAndPositionDH();
                             closeAllModals();
+                            // 检测视频声音
                             startMediaSpeakerDetection(videoElement);
                         } else if (messageData.type === 'image' && messageData.url) {
                             // 如果 window.protocol 是 https将 messageData.url http 开头转为 以 https 开头
@@ -1119,6 +1124,67 @@ document.addEventListener('DOMContentLoaded', function() {
                             els.connectWSButton.style.display = 'none';
                             els.disconWsButton.style.display = 'block';
                             updateOCStatusHTML(`<span style="color: blue;">本机远控ID: <p style="margin: 0px;">${clientId}</p></span>`);
+                        } else if (ocMessageData.type === 'disconnecting') {
+                            // addMessage('系统', '正在断开与服务器的连接...', 'system');
+                            els.statusElement.textContent = '正在断开与服务器的连接...';
+                        } else if (ocMessageData.type === 'message') {
+                            console.log('收到远程控制文本消息:', ocMessageData);
+                            // 处理消息
+                            let newType = messageType;
+                            if (ocMessageData.new_type === 'echo' || ocMessageData.new_type === 'chat') {
+                                newType = ocMessageData.new_type;
+                                // addMessage(`用户 ${data.user_id}`, data.message, 'user-message');
+                                // statusElement.textContent = `用户yi ${data.user_id}: ${data.message}`;
+                
+                                // 发送消息到服务器
+                                console.log('向服务端发送消息:', ocMessageData.message);
+                                const res = sendChatMessageToServer(ocMessageData.message, newType, els.sessionId, messageInterrupt);
+                                if (res && res.code === 0) {
+                                    addUserMessage(ocMessageData.message);
+                                    console.log('发送成功:', res.data);
+                                } else {
+                                    console.log('发送失败:', res.message);
+                                }
+                            } else if (ocMessageData.new_type === 'video') {
+                                if (window.protocol === 'https') {
+                                    ocMessageData.message = ocMessageData.message.replace('http://110.42.226.136:8000/', `https://${window.host}/`);
+                                }
+                                // 先关闭所有的模态框
+                                closeMediaFrameAndResetDH();
+                                // 显示视频到媒体框
+                                const videoElement = displayAndPlayVideo(ocMessageData.message, els.mediaContent);
+                                console.log('视频元素:', videoElement);
+                                // 打开媒体框
+                                openMediaFrameAndPositionDH();
+                                closeAllModals();
+                                // 检测视频声音
+                                startMediaSpeakerDetection(videoElement);
+                            } else if (ocMessageData.new_type === 'image') {
+                                // 如果 window.protocol 是 https将 messageData.url http 开头转为 以 https 开头
+                                if (window.protocol === 'https') {
+                                    ocMessageData.message = ocMessageData.message.replace('http://110.42.226.136:8000/', `https://${window.host}/`);
+                                }
+                                // 先关闭所有的模态框
+                                closeMediaFrameAndResetDH();
+                                displayImage(ocMessageData.message, els.mediaContent);
+                                // 打开媒体框
+                                openMediaFrameAndPositionDH();
+                                closeAllModals();
+                            } else if (ocMessageData.new_type === 'music' || ocMessageData.new_type === 'audio') {
+                                // 如果 window.protocol 是 https将 messageData.url http 开头转为 以 https 开头
+                                if (window.protocol === 'https') {
+                                    ocMessageData.message = ocMessageData.message.replace('http://110.42.226.136:8000/', `https://${window.host}/`);
+                                }
+                                // 先关闭所有的模态框
+                                closeMediaFrameAndResetDH();
+                                // 改用现有的方法
+                                const audioElement = displayAndPlayAudio(ocMessageData.message, els.mediaContent);
+                                console.log('音频元素:', audioElement);
+                                // 打开媒体框
+                                openMediaFrameAndPositionDH();
+                                closeAllModals();
+                                startMediaSpeakerDetection(audioElement);
+                            }
                         }
                     }
                 });
@@ -4137,12 +4203,20 @@ document.addEventListener('DOMContentLoaded', function() {
         reloadFaceProfiles();
 
         if (faceDetectionEnabled && !faceDetectionModuleInitialized) {
+
+            const baseURLServer = 'https://szr.ai-tulip.site';
+            const baseURLOSS = '.';
+
+            const baseURL = window.host === 'szr.ai-tulip.site' ? baseURLServer : baseURLOSS;
             // 初始化人脸检测模块
             const result = initFaceDetection({
                 requireVerification: requireFaceVerification,
                 detectionInterval: faceDetectionInterval,
                 verificationThreshold: faceVerificationThreshold,
                 autoSaveProfile: autoSaveProfile,
+                tinyFaceDetectorModelURL: `${baseURL}/vendors/face-api/models/tiny_face_detector_model-weights_manifest.json`,
+                faceLandmark68NetModelURL: `${baseURL}/vendors/face-api/models/face_landmark_68_model-weights_manifest.json`,
+                faceRecognitionNetModelURL: `${baseURL}/vendors/face-api/models/face_recognition_model-weights_manifest.json`,
                 onFaceDetected: async (detectionResult) => {
                     console.log("人脸检测成功:", detectionResult);
                     // 关闭人脸检测框
@@ -4539,6 +4613,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    
     function startMediaSpeakerDetection(mediaElement) {
         mediaElement.addEventListener('timeupdate', function () {
             if (mediaElement.paused && !isRecordingPausedByUserForMediaTech) {
@@ -4555,14 +4630,460 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
+    // 加载知识库数据
+    function loadKnowledgeData() {
+        try {
+            // 加载已保存的数据库连接
+            const savedConnections = getStorage(STORAGE_NAMESPACE.DB_CONNECTIONS);
+            if (savedConnections) {
+                dbConnections = JSON.parse(savedConnections);
+                renderConnectionsList();
+            }
+            
+            // 加载已上传的知识文件信息
+            const savedFiles = getStorage(STORAGE_NAMESPACE.KNOWLEDGE_FILES);
+            if (savedFiles) {
+                uploadedKnowledgeFiles = JSON.parse(savedFiles);
+                renderKnowledgeFileList();
+                updateFileButtonsState();
+            }
+        } catch(error) {
+            console.error('加载知识库数据失败:', error);
+            showToast('加载知识库数据失败', 'error');
+        }
+    }
+
+    // 获取表单数据
+    function getConnectionFormData() {
+        return {
+            url: els.dbUrl.value.trim(),
+            dbName: els.dbName.value.trim(),
+            username: els.dbUsername.value.trim(),
+            password: els.dbPassword.value.trim(),
+            sessionid: els.sessionId, // 生成唯一ID
+        };
+    }
+
+    function validateConnectionData(data) {
+        if (!data.url) {
+            showToast('请输入数据库URL', 'error');
+            return false;
+        }
+        if (!data.dbName) {
+            showToast('请输入数据库名称', 'error');
+            return false;
+        }
+        return true;
+    }
+
+    // 测试数据库连接
+    async function testDatabaseConnection(connectionData) {
+        showToast('正在测试连接...', 'info');
+        
+        try {
+            // 构建测试连接的请求参数
+            const testUrl = '/api/knowledge/test-connection';
+            
+            // 发送请求测试连接
+            const response = await httpPost(testUrl, connectionData);
+            
+            if (response && response.success) {
+                showToast('连接测试成功!', 'success');
+                return true;
+            } else {
+                showToast(`连接测试失败: ${response.message || '未知错误'}`, 'error');
+                return false;
+            }
+        } catch (error) {
+            console.error('测试数据库连接出错:', error);
+            showToast(`连接测试失败: ${error.message || '请求出错'}`, 'error');
+            return false;
+        }
+    }
+
+    // 解析MySQL配置
+    function parseMySQLConfig(connectionData) {
+        const config = {
+            host: 'localhost',
+            port: 3306,
+            username: connectionData.username || '',
+            password: connectionData.password || '',
+            database: connectionData.dbName || ''
+        };
+        
+        // 解析URL格式
+        if (connectionData.url) {
+            if (connectionData.url.startsWith('mysql://')) {
+                // mysql://user:pass@host:port/db
+                const regex = /^mysql:\/\/(?:([^:]+):([^@]+)@)?([^:\/]+)(?::(\d+))?(?:\/(.+))?$/;
+                const match = connectionData.url.match(regex);
+                
+                if (match) {
+                    config.username = match[1] || config.username;
+                    config.password = match[2] || config.password;
+                    config.host = match[3];
+                    config.port = match[4] ? parseInt(match[4]) : 3306;
+                    config.database = match[5] || config.database;
+                }
+            } else {
+                // 简单的 host:port 格式
+                const [host, port] = connectionData.url.split(':');
+                config.host = host;
+                config.port = port ? parseInt(port) : 3306;
+            }
+        }
+        
+        return config;
+    }
+
+    // 保存数据库连接
+    function saveConnection(connectionData) {
+        // 检查是否已存在相同URL和数据库名的连接
+        const existingIndex = dbConnections.findIndex(
+            conn => conn.url === connectionData.url && conn.dbName === connectionData.dbName
+        );
+        
+        if (existingIndex >= 0) {
+            // 更新现有连接
+            dbConnections[existingIndex] = {
+                ...dbConnections[existingIndex],
+                ...connectionData,
+                updatedAt: new Date().toISOString()
+            };
+            showToast('已更新连接设置', 'success');
+        } else {
+            // 添加新连接
+            dbConnections.push(connectionData);
+            showToast('已保存连接设置', 'success');
+        }
+        
+        // 持久化保存
+        setStorage(STORAGE_NAMESPACE.DB_CONNECTIONS, JSON.stringify(dbConnections));
+        
+        // 更新连接列表显示
+        renderConnectionsList();
+    }
+
+    // 渲染连接列表
+    function renderConnectionsList() {
+        const listEl = els.connectionList;
+        
+        // 清空当前列表
+        listEl.innerHTML = '';
+        
+        if (dbConnections.length === 0) {
+            listEl.innerHTML = '<p class="empty-list-message" style="text-align: center; color: var(--text-secondary);">暂无保存的连接</p>';
+            return;
+        }
+        
+        // 创建连接列表项
+        dbConnections.forEach((connection, index) => {
+            const connectionItem = document.createElement('div');
+            connectionItem.className = 'connection-item';
+            connectionItem.style.padding = '8px';
+            connectionItem.style.borderBottom = '1px solid #eee';
+            connectionItem.style.display = 'flex';
+            connectionItem.style.justifyContent = 'space-between';
+            connectionItem.style.alignItems = 'center';
+            
+            const connectionInfo = document.createElement('div');
+            connectionInfo.innerHTML = `
+                <strong>${connection.dbName}</strong>
+                <div style="font-size: 12px; color: var(--text-secondary);">${connection.url}</div>
+            `;
+            
+            const actionButtons = document.createElement('div');
+            
+            // 加载按钮
+            const loadBtn = document.createElement('button');
+            loadBtn.type = 'button';
+            loadBtn.className = 'btn-small';
+            loadBtn.innerHTML = '加载';
+            loadBtn.onclick = () => loadConnection(index);
+            
+            // 删除按钮
+            const deleteBtn = document.createElement('button');
+            deleteBtn.className = 'btn-small btn-danger';
+            deleteBtn.style.marginLeft = '5px';
+            deleteBtn.innerHTML = '删除';
+            deleteBtn.onclick = () => deleteConnection(index);
+            
+            actionButtons.appendChild(loadBtn);
+            actionButtons.appendChild(deleteBtn);
+            
+            connectionItem.appendChild(connectionInfo);
+            connectionItem.appendChild(actionButtons);
+            
+            listEl.appendChild(connectionItem);
+        });
+    }
+
+    // 加载连接到表单
+    function loadConnection(index) {
+        if (index >= 0 && index < dbConnections.length) {
+            const connection = dbConnections[index];
+            els.dbUrl.value = connection.url || '';
+            els.dbName.value = connection.dbName || '';
+            els.dbUsername.value = connection.username || '';
+            els.dbPassword.value = connection.password || '';
+            
+            showToast('已加载连接数据', 'success');
+        }
+    }
+
+    // 删除连接
+    function deleteConnection(index) {
+        if (index >= 0 && index < dbConnections.length) {
+            dbConnections.splice(index, 1);
+            setStorage(STORAGE_NAMESPACE.DB_CONNECTIONS, JSON.stringify(dbConnections));
+            renderConnectionsList();
+            showToast('已删除连接', 'success');
+        }
+    }
+
+    // 提交连接到服务器
+    async function submitConnection(connectionData) {
+        showToast('正在提交连接...', 'info');
+        
+        try {
+            // 构建提交连接的请求参数
+            const submitUrl = '/api/knowledge/submit-connection';
+            
+            // 发送请求提交连接
+            const response = await httpPost(submitUrl, connectionData);
+            
+            if (response && response.success) {
+                showToast('连接提交成功!', 'success');
+                return true;
+            } else {
+                showToast(`连接提交失败: ${response.message || '未知错误'}`, 'error');
+                return false;
+            }
+        } catch (error) {
+            console.error('提交数据库连接出错:', error);
+            showToast(`连接提交失败: ${error.message || '请求出错'}`, 'error');
+            return false;
+        }
+    }
+
+    // 处理文件上传
+    async function handleFileUpload(files) {
+        if (!files || files.length === 0) {
+            showToast('请选择文件', 'error');
+            return;
+        }
+        
+        showToast('正在上传文件...', 'info');
+        
+        // 创建FormData对象
+        const formData = new FormData();
+        
+        // 添加所有选择的文件
+        for (let i = 0; i < files.length; i++) {
+            formData.append('files', files[i]);
+        }
+        
+        try {
+            // 上传文件
+            const uploadUrl = '/api/knowledge/upload-files';
+            const response = await upload(uploadUrl, formData, {
+                onProgress: (progress) => {
+                    // 如果需要，这里可以添加上传进度的处理
+                    console.log(`上传进度: ${progress}%`);
+                }
+            });
+            
+            if (response && response.success) {
+                // 更新上传的文件列表
+                if (response.files && Array.isArray(response.files)) {
+                    response.files.forEach(file => {
+                        uploadedKnowledgeFiles.push({
+                            id: file.id || Date.now().toString(),
+                            name: file.name,
+                            size: file.size,
+                            type: file.type,
+                            status: 'uploaded',
+                            url: file.url || '',
+                            uploadedAt: new Date().toISOString()
+                        });
+                    });
+                    
+                    // 保存到本地存储
+                    setStorage(STORAGE_NAMESPACE.KNOWLEDGE_FILES, JSON.stringify(uploadedKnowledgeFiles));
+                    
+                    // 更新文件列表显示
+                    renderKnowledgeFileList();
+                    updateFileButtonsState();
+                }
+                
+                showToast('文件上传成功!', 'success');
+            } else {
+                showToast(`文件上传失败: ${response.message || '未知错误'}`, 'error');
+            }
+        } catch (error) {
+            console.error('上传文件出错:', error);
+            showToast(`文件上传失败: ${error.message || '请求出错'}`, 'error');
+        }
+    }
+
+    // 渲染知识文件列表
+    function renderKnowledgeFileList() {
+        const listEl = els.knowledgeFileList;
+        
+        // 清空当前列表
+        listEl.innerHTML = '';
+        
+        if (uploadedKnowledgeFiles.length === 0) {
+            listEl.innerHTML = '<p class="empty-list-message" style="text-align: center; color: var(--text-secondary);">暂无上传文件</p>';
+            return;
+        }
+        
+        // 创建文件列表项
+        uploadedKnowledgeFiles.forEach((file, index) => {
+            const fileItem = document.createElement('div');
+            fileItem.className = 'file-item';
+            fileItem.style.padding = '8px';
+            fileItem.style.borderBottom = '1px solid #eee';
+            fileItem.style.display = 'flex';
+            fileItem.style.justifyContent = 'space-between';
+            fileItem.style.alignItems = 'center';
+            
+            // 获取文件图标
+            let fileIcon = '📄';
+            if (file.name.endsWith('.pdf')) fileIcon = '📕';
+            else if (file.name.endsWith('.doc') || file.name.endsWith('.docx')) fileIcon = '📘';
+            else if (file.name.endsWith('.ppt') || file.name.endsWith('.pptx')) fileIcon = '📙';
+            else if (file.name.endsWith('.xls') || file.name.endsWith('.xlsx')) fileIcon = '📗';
+            else if (file.name.endsWith('.db') || file.name.endsWith('.sql')) fileIcon = '🗃️';
+            
+            // 格式化文件大小
+            const formatFileSize = (bytes) => {
+                if (bytes < 1024) return bytes + ' B';
+                else if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(2) + ' KB';
+                else return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+            };
+            
+            const fileInfo = document.createElement('div');
+            fileInfo.style.display = 'flex';
+            fileInfo.style.alignItems = 'center';
+            fileInfo.innerHTML = `
+                <span style="font-size: 24px; margin-right: 10px;">${fileIcon}</span>
+                <div>
+                    <div style="font-weight: 500;">${file.name}</div>
+                    <div style="font-size: 12px; color: var(--text-secondary);">
+                        ${formatFileSize(file.size)} • ${new Date(file.uploadedAt).toLocaleString()}
+                    </div>
+                </div>
+            `;
+            
+            const actionButtons = document.createElement('div');
+            
+            // 删除按钮
+            const deleteBtn = document.createElement('button');
+            deleteBtn.className = 'btn-small btn-danger';
+            deleteBtn.innerHTML = '删除';
+            deleteBtn.onclick = () => deleteFile(index);
+            
+            actionButtons.appendChild(deleteBtn);
+            
+            fileItem.appendChild(fileInfo);
+            fileItem.appendChild(actionButtons);
+            
+            listEl.appendChild(fileItem);
+        });
+    }
+
+    // 删除文件
+    function deleteFile(index) {
+        if (index >= 0 && index < uploadedKnowledgeFiles.length) {
+            // 如果文件已上传到服务器，可以发送请求删除服务器上的文件
+            const file = uploadedKnowledgeFiles[index];
+            
+            if (file.url) {
+                // 可选：发送请求删除服务器上的文件
+                httpDel(`/api/knowledge/delete-file/${file.id}`).catch(error => {
+                    console.error('删除服务器文件失败:', error);
+                });
+            }
+            
+            // 从本地列表中删除
+            uploadedKnowledgeFiles.splice(index, 1);
+            setStorage(STORAGE_NAMESPACE.KNOWLEDGE_FILES, JSON.stringify(uploadedKnowledgeFiles));
+            renderKnowledgeFileList();
+            updateFileButtonsState();
+            showToast('已删除文件', 'success');
+        }
+    }
+
+    // 处理文件
+    async function processFiles() {
+        if (uploadedKnowledgeFiles.length === 0) {
+            showToast('没有可处理的文件', 'error');
+            return;
+        }
+        
+        showToast('正在处理文件...', 'info');
+        
+        // 收集所有文件的ID
+        const fileIds = uploadedKnowledgeFiles.map(file => file.id);
+        
+        try {
+            // 发送处理请求
+            const processUrl = '/api/knowledge/process-files';
+            const response = await httpPost(processUrl, { fileIds });
+            
+            if (response && response.success) {
+                showToast('文件处理成功!', 'success');
+                
+                // 更新文件状态
+                uploadedKnowledgeFiles = uploadedKnowledgeFiles.map(file => ({
+                    ...file,
+                    status: 'processed',
+                    processedAt: new Date().toISOString()
+                }));
+                
+                // 保存到本地存储并更新显示
+                setStorage(STORAGE_NAMESPACE.KNOWLEDGE_FILES, JSON.stringify(uploadedKnowledgeFiles));
+                renderKnowledgeFileList();
+            } else {
+                showToast(`文件处理失败: ${response.message || '未知错误'}`, 'error');
+            }
+        } catch (error) {
+            console.error('处理文件出错:', error);
+            showToast(`文件处理失败: ${error.message || '请求出错'}`, 'error');
+        }
+    }
+
+    // 清空文件列表
+    function clearFilesList() {
+        uploadedKnowledgeFiles = [];
+        setStorage(STORAGE_NAMESPACE.KNOWLEDGE_FILES, JSON.stringify(uploadedKnowledgeFiles));
+        renderKnowledgeFileList();
+        updateFileButtonsState();
+        showToast('已清空文件列表', 'success');
+    }
+
+    // 更新文件按钮状态
+    function updateFileButtonsState() {
+        const hasFiles = uploadedKnowledgeFiles.length > 0;
+        els.processFilesBtn.disabled = !hasFiles;
+        els.clearFilesBtn.disabled = !hasFiles;
+    }
+
+
     //#endregion
 
     // 数字人基础板块初始化方法
     function initializeDHModules() {
+        initStorages();
         initializeDHVariables();
         addSystemEventListener();
         initializeUI();
         initFaceDetectionModule();
+    }
+
+    function initStorages() {
+        loadKnowledgeData();
     }
 
     function initializeDHVariables() {
@@ -5723,6 +6244,51 @@ document.addEventListener('DOMContentLoaded', function() {
         els.asrWakeupTimeoutValue.addEventListener('input', function() {
             WAKE_WORD_TIMEOUT = updateSliderAndInput(els.asrWakeupTimeout, this, this.value);
         });
+    
+        // 测试连接按钮事件
+        els.testConnectionBtn?.addEventListener('click', function() {
+            const connectionData = getConnectionFormData();
+            if (validateConnectionData(connectionData)) {
+                testDatabaseConnection(connectionData);
+            }
+        });
+        
+        // 保存连接设置按钮事件
+        els.saveConnectionBtn?.addEventListener('click', function() {
+            const connectionData = getConnectionFormData();
+            if (validateConnectionData(connectionData)) {
+                saveConnection(connectionData);
+            }
+        });
+        
+        // 提交连接按钮事件
+        els.submitConnectionBtn?.addEventListener('click', async function() {
+            const connectionData = getConnectionFormData();
+            if (validateConnectionData(connectionData)) {
+                const testSuccess = await testDatabaseConnection(connectionData);
+                if (testSuccess) {
+                    submitConnection(connectionData);
+                    saveConnection(connectionData);
+                }
+            }
+        });
+        
+        // 文件上传事件
+        els.knowledgeFileInput?.addEventListener('change', function(event) {
+            if (event.target.files.length > 0) {
+                handleFileUpload(event.target.files);
+                // 清空input，以便可以再次选择相同文件
+                event.target.value = '';
+            }
+        });
+        
+        // 处理文件按钮事件
+        els.processFilesBtn?.addEventListener('click', processFiles);
+        
+        // 清空文件列表按钮事件
+        els.clearFilesBtn?.addEventListener('click', clearFilesList);
+
+    
     }
 
     function initializeUI() {
@@ -7439,8 +8005,8 @@ document.addEventListener('DOMContentLoaded', function() {
     function addDefaultMusicList() {
         // 添加默认背景音乐，只需一行代码
         console.log("加载默认背景音乐");
-        addDefaultMusic('./static/audios/musics/bgm.mp3');
-        addDefaultMusic('./static/audios/musics/bgm1.mp3');
+        addDefaultMusic('https://realszr-res.oss-cn-wuhan-lr.aliyuncs.com/static/audios/musics/bgm.mp3');
+        addDefaultMusic('https://realszr-res.oss-cn-wuhan-lr.aliyuncs.com/static/audios/musics/bgm1.mp3');
     
         // 后续如需添加更多预设音乐，只需添加类似下面的代码：
         // addDefaultMusic('./static/music/另一首音乐.mp3');
@@ -7627,7 +8193,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 <p><strong>谢谢你的演示！</strong></p>
             </div>
             <video controls>
-                <source src="./static/videos/dogdog.mp4" type="video/mp4">
+                <source src="https://realszr-res.oss-cn-wuhan-lr.aliyuncs.com/static/videos/dogdog.mp4" type="video/mp4">
                 您的浏览器不支持视频播放。
             </video>
         `);

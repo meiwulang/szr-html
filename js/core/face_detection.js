@@ -79,8 +79,15 @@ export async function initFaceDetection(options = {}) {
         onTimeout = options.onTimeout;
         
         // 加载模型
-        const MODEL_URL = options.modelUrl || './vendors/face-api/models/';
-        const success = await loadFaceApiModels(MODEL_URL);
+        const baseURLServer = 'https://szr.ai-tulip.site';
+        const baseURLOSS = '.';
+
+        const baseURL = window.host === 'szr.ai-tulip.site' ? baseURLServer : baseURLOSS;
+
+        const tinyFaceDetectorModelURL = options.tinyFaceDetectorModelURL || `${baseURL}/vendors/face-api/models/tiny_face_detector_model-weights_manifest.json`;
+        const faceLandmark68NetModelURL = options.faceLandmark68NetModelURL || `${baseURL}/vendors/face-api/models/face_landmark_68_model-weights_manifest.json`;
+        const faceRecognitionNetModelURL = options.faceRecognitionNetModelURL || `${baseURL}/vendors/face-api/models/face_recognition_model-weights_manifest.json`;
+        const success = await loadFaceApiModels(tinyFaceDetectorModelURL, faceLandmark68NetModelURL, faceRecognitionNetModelURL);
         if (!success) {
             if (onError) onError('人脸检测模型加载失败');
             return false;
