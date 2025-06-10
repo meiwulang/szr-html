@@ -42,6 +42,7 @@ module.exports = {
         { from: "vendors", to: "vendors" },
         { from: "config.js", to: "config.js" },
         { from: "favicon.ico", to: "favicon.ico" },
+        { from: "js/fix", to: "js/fix" },
         // 其他需要直接复制的静态文件夹
       ],
     }),

@@ -24,6 +24,25 @@ function cacheElements() {
     elements.testChatMediaButton = document.getElementById('test-chat-media');
     // ----- 数字人重置按钮 -----
     elements.resetDhButton = document.getElementById('reset-dh-button');
+    
+    // ----- 知识库相关元素 -----
+    // 数据库连接表单元素
+    elements.dbConnectionForm = document.getElementById('db-connection-form');
+    elements.dbUrl = document.getElementById('db-url');
+    elements.dbName = document.getElementById('db-name');
+    elements.dbUsername = document.getElementById('db-username');
+    elements.dbPassword = document.getElementById('db-password');
+    elements.testConnectionBtn = document.getElementById('test-connection');
+    elements.saveConnectionBtn = document.getElementById('save-connection');
+    elements.submitConnectionBtn = document.getElementById('submit-connection');
+    elements.connectionList = document.getElementById('connection-list');
+    
+    // 知识库文件上传元素
+    elements.knowledgeFileInput = document.getElementById('knowledge-file-input');
+    elements.knowledgeFileList = document.getElementById('knowledge-file-list');
+    elements.processFilesBtn = document.getElementById('process-files');
+    elements.clearFilesBtn = document.getElementById('clear-files');
+    
     // ----- 媒体框相关元素 -----
     elements.mediaFrame = document.getElementById('mediaFrame');
     elements.mediaContent = document.getElementById('mediaContent');
@@ -59,6 +78,12 @@ function cacheElements() {
     elements.asrBtnStart = document.getElementById('asr-btn-start');
     elements.asrBtnStop = document.getElementById('asr-btn-stop');
     elements.asrAudioRecord = document.getElementById('asr-audio-record');
+    
+    elements.asrWakeupWord = document.getElementById('wakeupWord');
+    elements.asrWakeupWordBtn = document.getElementById('wakeupWordBtn');
+    elements.asrWakeupDetectionToggle = document.getElementById('wakeup-detection-toggle');
+    elements.asrWakeupTimeout = document.getElementById('wakeup-timeout');
+    elements.asrWakeupTimeoutValue = document.getElementById('wakeup-timeout-value');
     
     // ASR录音模式选择
     elements.asrMicRadio = document.getElementById('asr-mic-radio');
@@ -216,6 +241,7 @@ function cacheElements() {
     // 4.绿幕设置
     elements.bgColorPicker = document.getElementById('bgColorPicker');  // 颜色选择器显示十六进制值
     elements.bgColorValue = document.getElementById('bgColorValue');
+    elements.bgColorPickerButton = document.getElementById('bgColorPickerButton');
     elements.toleranceSlider = document.getElementById('toleranceSlider');  // 容差滑块
     elements.toleranceValue = document.getElementById('toleranceValue');
     elements.antialiasingSlider = document.getElementById('antialiasingSlider');  // 新增：抗锯齿拖动条
@@ -260,11 +286,11 @@ function cacheElements() {
     elements.chatXPositionValue = document.getElementById('chatXPositionValue');
     elements.chatYPositionSlider = document.getElementById('chatYPositionSlider');
     elements.chatYPositionValue = document.getElementById('chatYPositionValue');
-    elements.chatPosLeftTop = document.getElementById('chatPosLeftTop');
-    elements.chatPosCenter = document.getElementById('chatPosCenter');
+    elements.chatPosLeftCenter = document.getElementById('chatPosLeftCenter');
+    elements.chatPosCenterBottom = document.getElementById('chatPosCenterBottom');
+    elements.chatPosRightCenter = document.getElementById('chatPosRightCenter');
+    elements.chatPosLeftBottom = document.getElementById('chatPosLeftBottom');
     elements.chatPosRightBottom = document.getElementById('chatPosRightBottom');
-    elements.chatPosBottom = document.getElementById('chatPosBottom');
-    elements.chatPosRight = document.getElementById('chatPosRight');
     elements.chatWidthSlider = document.getElementById('chatWidthSlider');
     elements.chatWidthValue = document.getElementById('chatWidthValue');
     elements.chatHeightSlider = document.getElementById('chatHeightSlider');

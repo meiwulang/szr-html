@@ -80,6 +80,7 @@ export function deleteWakeWord(word) {
 export function addWakeWord(word, value) {
     wakeWords[word] = value;
     saveWakeWordsToStorage();
+    return true;
 }
 
 /**

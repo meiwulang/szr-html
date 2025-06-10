@@ -23,7 +23,6 @@ const STORAGE_NAMESPACE = {
 
 // 人脸检测配置参数
 export let faceDetectionConfig = {
-    useFaceDetection: true,         // 是否开启人脸检测
     requireVerification: false,     // 是否需要身份验证
     detectionInterval: 150,         // 检测间隔(ms)
     verificationThreshold: 0.6,     // 身份验证阈值(0-1之间，越小越严格)
@@ -60,7 +59,6 @@ export async function initFaceDetection(options = {}) {
     if (isInitialized) return true;
 
     faceDetectionConfig = {
-        useFaceDetection: options.useFaceDetection || true,         // 是否开启人脸检测
         requireVerification: options.requireVerification || false,     // 是否需要身份验证
         detectionInterval: options.detectionInterval || 150,         // 检测间隔(ms)
         verificationThreshold: options.verificationThreshold || 0.6,     // 身份验证阈值(0-1之间，越小越严格)
