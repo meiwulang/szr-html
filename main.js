@@ -1013,17 +1013,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             // 打开媒体框
                             openMediaFrameAndPositionDH();
                             closeAllModals();
-                            videoElement.addEventListener('timeupdate', function () {
-                                if (videoElement.paused && !isRecordingPausedByUserForMediaTech) {
-                                    console.log('视频处于暂停状态');
-                                    resumeRecording();
-                                    updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 检测到视频声音暂停，录音已恢复</span>`);
-                                } else if (!isRecordingPausedByUserForMediaTech) {
-                                    console.log('视频正在播放');
-                                    pauseRecording();
-                                    updateASRStatusHTML(`<span style="color:#2ec4b6"> 检测到视频声音播放，录音已暂停</span>`);
-                                }
-                            });
+                            startMediaSpeakerDetection(videoElement);
                         } else if (messageData.type === 'image' && messageData.url) {
                             // 先关闭所有的模态框
                             closeMediaFrameAndResetDH();
@@ -1040,17 +1030,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             // 打开媒体框
                             openMediaFrameAndPositionDH();
                             closeAllModals();
-                            audioElement.addEventListener('timeupdate', function () {
-                                if (audioElement.paused && !isRecordingPausedByUserForMediaTech) {
-                                    console.log('音频处于暂停状态');
-                                    resumeRecording();
-                                    updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 检测到音频声音暂停，录音已恢复</span>`);
-                                } else if (!isRecordingPausedByUserForMediaTech) {
-                                    console.log('音频正在播放');
-                                    pauseRecording();
-                                    updateASRStatusHTML(`<span style="color:#2ec4b6"> 检测到音频声音播放，录音已暂停</span>`);
-                                }
-                            });
+                            startMediaSpeakerDetection(audioElement);
                         } else if (messageData.type === 'ppt' && messageData.url) {
                             // 打开观众窗口
                             // displayIframeWPSPPT(messageData.url);
@@ -3412,10 +3392,16 @@ document.addEventListener('DOMContentLoaded', function() {
         if (fileType === 'image') {
             displayImage(fileSrc, mediaContent, isManualUpload);
         } else if (fileType === 'video') {
-            displayAndPlayVideo(fileSrc, mediaContent, isManualUpload);
+            const video = displayAndPlayVideo(fileSrc, mediaContent, isManualUpload);
+            if (video) {
+                startMediaSpeakerDetection(video);
+            }
         } else if (fileType === 'audio') {
             // 查找其下的audio标签
-            displayAndPlayAudio(fileSrc, mediaContent, isManualUpload);
+            const audio = displayAndPlayAudio(fileSrc, mediaContent, isManualUpload);
+            if (audio) {
+                startMediaSpeakerDetection(audio);
+            }
         }
     }
 
@@ -3426,9 +3412,15 @@ document.addEventListener('DOMContentLoaded', function() {
         if (fileType === 'image') {
             displayImage(fileSrc, mediaContent, isManualUpload);
         } else if (fileType === 'video') {
-            displayVideo(fileSrc, mediaContent, isManualUpload);
+            const video = displayVideo(fileSrc, mediaContent, isManualUpload);
+            if (video) {
+                startMediaSpeakerDetection(video);
+            }
         } else if (fileType === 'audio') {
-            displayAudio(fileSrc, mediaContent, isManualUpload);
+            const audio = displayAudio(fileSrc, mediaContent, isManualUpload);
+            if (audio) {
+                startMediaSpeakerDetection(audio);
+            }
         }
     }
 
@@ -4486,6 +4478,20 @@ document.addEventListener('DOMContentLoaded', function() {
         if (testModal.classList.contains('show')) {
             testModal.classList.remove('show');
         }
+    }
+
+    function startMediaSpeakerDetection(mediaElement) {
+        mediaElement.addEventListener('timeupdate', function () {
+            if (mediaElement.paused && !isRecordingPausedByUserForMediaTech) {
+                console.log('视频处于暂停状态');
+                resumeRecording();
+                updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 检测到视频声音暂停，录音已恢复</span>`);
+            } else if (!isRecordingPausedByUserForMediaTech) {
+                console.log('视频正在播放');
+                pauseRecording();
+                updateASRStatusHTML(`<span style="color:#2ec4b6"> 检测到视频声音播放，录音已暂停</span>`);
+            }
+        });
     }
 
     //#endregion
