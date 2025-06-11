@@ -67,6 +67,7 @@ function cacheElements() {
     elements.asrStatusElement = document.getElementById('asr-status');
     elements.asrInfoElement = document.getElementById('asr_info_div');
     elements.windowStatusElement = document.getElementById('canvas-status');
+    elements.wakeupInfoElement = document.getElementById('wake_info_div');
     
     // ----- ASR语音识别相关元素 -----
     // ASR基本元素
@@ -158,8 +159,8 @@ function cacheElements() {
     // ----- 一、界面直接元素 -----
     // --- (1) 数字人画板元素
     elements.mediaElement = document.getElementById('media');
-    elements.canvas = document.getElementById('canvasWebGL');
-    // elements.canvasWebGL = document.getElementById('canvasWebGL');
+    elements.canvas = document.getElementById('canvas');
+    // elements.canvas = document.getElementById('canvas');
     elements.audioElement = document.getElementById('audio');
     elements.showChatModalButton = document.getElementById('show-chat-modal');
     elements.settingsButton = document.getElementById('settings-button');
@@ -169,7 +170,7 @@ function cacheElements() {
     elements.chatModalHeader = document.getElementById('chatModalHeader');
     elements.chatContainer = document.getElementById('chatContainer');
     // ----- 小屏下的语音按钮
-    // elements.voiceRecognitionButton = document.getElementById('voice-recognition-button');
+    elements.voiceRecognitionButton = document.getElementById('voice-recognition-button');
     // ----- 科技感媒体播放框
     elements.techMediaPlayer = document.getElementById('tech-media-player');
 
@@ -183,6 +184,9 @@ function cacheElements() {
     elements.tabContents = document.querySelectorAll('.tab-content');
     elements.dragHandle = document.getElementById('drag-handle');
     elements.useSTUN = document.getElementById('use-stun');
+    elements.useCanvas2DContainer = document.getElementById('use-canvas2d-container');
+    elements.useCanvas2DInfo = document.getElementById('use-canvas2d-info');
+    elements.useCanvas2D = document.getElementById('use-canvas2d');
     elements.startButton = document.getElementById('start');
     elements.stopButton = document.getElementById('stop');
     // 2.远程控制，远程WS连接
@@ -258,7 +262,7 @@ function cacheElements() {
     elements.customHeightValue = document.getElementById('customHeightValue');  // 数字人高度输入框
     // --- (3) 位置面板
     // 1.数字人缩小后的位置模式
-    elements.digitalHumanPositionModeSelect = document.getElementById('digitalHumanPositionMode');  // 播放媒体时数字人缩小后位置模式
+    elements.mediaTechPositionModeSelect = document.getElementById('mediaTechPositionMode');  // 播放媒体时数字人缩小后位置模式
     elements.digitalHumanWidthSlider = document.getElementById('digitalHumanWidthSlider');  // 缩小后的数字人宽度滑动条
     elements.digitalHumanWidthValue = document.getElementById('digitalHumanWidthValue');  // 缩小后的数字人宽度输入框
     elements.setCurrentWidthButton = document.getElementById('setCurrentWidthButton');  // "使用当前宽度"按钮

@@ -117,10 +117,10 @@
         .media-frame {
             /* 让其可以left相对于其父元素 */
             position: absolute;
-            width: 70vw;
-            height: 39.375vw;
-            max-width: 880px;
-            max-height: 495px;
+            width: 60vw;
+            height: calc(9 / 16 * 60vw);
+            max-width: 60vw;
+            max-height: 80vh;
             min-width: 400px;
             min-height: 225px;
             background: transparent;
@@ -190,7 +190,21 @@
         }
 
         .media-frame.position-center {
-            /* 不做任何定位 */
+            /* 覆盖任何定位 */
+            left: 0;
+            right: 0;
+            top: 0;
+            bottom: 0;
+            margin: auto;
+        }
+
+        .media-frame.position-bottom {
+            left: 0;
+            right: 0;
+            bottom: 40px;
+            margin-left: auto;
+            margin-right: auto;
+            transform: none;  /* 移除transform */
         }
 
         .media-frame.position-top {
@@ -551,7 +565,9 @@
         @media (max-width: 768px) {
             .media-frame {
                 width: 90vw;
-                height: 50.625vw;
+                height: calc(9 / 16 * 90vw);
+                max-width: 90vw;
+                max-height: calc(9 / 16 * 90vw);
                 min-width: 192px;
                 min-height: 108px;
                 z-index: 1010;
@@ -1046,7 +1062,7 @@
             align-items: center;
         }
         
-        #canvasWebGL {
+        #canvas {
             image-rendering: high-quality;
             /* 确保不会因为缩放而模糊 */
             transform: translateZ(0); /* 启用GPU加速 */
@@ -1057,20 +1073,20 @@
             z-index: 1000;
             cursor: default;
             transition: var(--transition);
-            display: block;
+            display: none;
         }
 
-        #canvasWebGL.draggable {
+        #canvas.draggable {
             cursor: grab;
             filter: brightness(1.05);
         }
 
-        #canvasWebGL.dragging {
+        #canvas.dragging {
             cursor: grabbing;
             filter: brightness(1.05);
         }
 
-        #canvasWebGL.show {
+        #canvas.show {
             display: block;
         }
 
@@ -1158,7 +1174,11 @@
         }
 
         @media (max-width: 768px) {
-            #settings-modal,
+            
+            #settings-modal {
+                width: 60vw!important;
+            }
+
             #test-modal {
                 left: 0;
                 top: auto;
@@ -1893,7 +1913,25 @@
             z-index: 1004;
             outline: none;
             display: none;
+            
+            /* 禁用长按选择文本 */
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            -khtml-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+            user-select: none;
+            
+            /* 禁用触摸高亮 */
+            -webkit-tap-highlight-color: transparent;
+            
+            /* 禁止拖动 */
+            -webkit-user-drag: none;
+            
+            /* 禁用缩放 */
+            touch-action: manipulation;
         }
+
         
         #voice-recognition-button:active, 
         #voice-recognition-button.recording {
@@ -2504,6 +2542,15 @@
             height: 30px;
         }
 
+        @media screen and (max-width: 768px) {
+            .chat-modal {
+                width: 100vw!important;
+                height: 40vh!important;
+                left: 0!important;
+                bottom: 0!important;
+            }
+        }
+
         .rich-text {
             margin: 4px 0;
         }
@@ -3061,12 +3108,6 @@
             transform: rotate(180deg);
         }
 
-        @media (max-width: 768px) {
-            #settings-modal {
-                width: 80%;
-            }
-        }
-
         /* 气泡提示样式 */
         .tooltip-container {
             position: relative;
@@ -3133,11 +3174,12 @@
         }
 
         @media (max-width: 768px) {
+            
             #settings-modal {
-                width: 80%;
+                width: 60vw!important;
+                min-width: 350px!important;
             }
         }
-
         
         .hide {
             display: none !important;
@@ -3157,6 +3199,12 @@
             align-items: center;
             min-height: 200px;
         }
+    
+        @media (max-width: 768px) {
+            #mediaTechCenterPositionMode {
+                display: none;
+            }
+        }
     </style>
 </head>
 <body>
@@ -3169,7 +3217,7 @@
 
     <div id="media">
         <audio id="audio" autoplay="autoplay"></audio>
-        <canvas id="canvasWebGL"></canvas>
+        <canvas id="canvas"></canvas>
         
         <!-- 人脸检测摄像头容器 -->
         <div id="face-detection-container" style="display:none; position: fixed; top: 20px; right: 20px; z-index: 1010; background: rgba(0,0,0,0.6); border-radius: 8px; overflow: hidden; box-shadow: 0 4px 15px rgba(0,0,0,0.3); width: 320px; height: 240px;">
@@ -3264,25 +3312,25 @@
         </div>
 
         <div class="tabs" data-modal="test">
-            <button class="tab-button active" data-tab="tab-media-frame">媒体框</button>
-            <button class="tab-button" data-tab="tab-test-dev">开发者选项</button>
-            <button class="tab-button" data-tab="tab-test3">测试3</button>
+            <!-- <button class="tab-button" data-tab="tab-media-frame">媒体框</button> -->
+            <button class="tab-button active" data-tab="tab-test-dev">开发者选项</button>
+            <!-- <button class="tab-button" data-tab="tab-test3">测试3</button>
             <button class="tab-button" data-tab="tab-test4">测试4</button>
             <button class="tab-button" data-tab="tab-test5">测试5</button>
             <button class="tab-button" data-tab="tab-test6">测试6</button>
             <button class="tab-button" data-tab="tab-test7">测试7</button>
             <button class="tab-button" data-tab="tab-test8">测试8</button>
             <button class="tab-button" data-tab="tab-test9">测试9</button>
-            <button class="tab-button" data-tab="tab-test10">测试10</button>
+            <button class="tab-button" data-tab="tab-test10">测试10</button> -->
         </div>
 
         <div class="modal-scroll-container" data-modal="test">
             <!-- 媒体框测试标签页 -->
-            <div id="tab-media-frame" class="tab-content active">
-            </div>
+            <!-- <div id="tab-media-frame" class="tab-content active">
+            </div> -->
 
             <!-- 测试2标签页 -->
-            <div id="tab-test-dev" class="tab-content">
+            <div id="tab-test-dev" class="tab-content active">
                 <!-- 显示性能信息——开发者选项 -->
                 <div class="modal-section">
                     <div class="settings-label">显示性能信息——开发者选项</div>
@@ -3298,12 +3346,12 @@
             </div>
 
             <!-- 测试3标签页 -->
-            <div id="tab-test3" class="tab-content">
+            <!-- <div id="tab-test3" class="tab-content">
                 <div class="modal-section">
                     <div class="section-title">测试3内容</div>
                     <p>这里是测试3的内容</p>
                 </div>
-            </div>
+            </div> -->
         </div>
 
     </div>
@@ -3342,7 +3390,7 @@
     <!-- <div id="modal-overlay"></div>-->
 
     <!-- 对话记录弹窗 -->
-    <div class="chat-modal" id="chatModal" style="width: 400px; height: 300px; right: 110px; bottom: 30px;">
+    <div class="chat-modal" id="chatModal" style="width: 400px; height: 300px;">
         <div class="chat-modal-header" id="chatModalHeader">
             <span>灵澈数字人对话</span>
             <button class="modal-close-button" id="close-chat-modal">&times;</button>
@@ -3401,7 +3449,34 @@
                             <input type="checkbox" id="use-stun">
                             <span class="slider"></span>
                         </label>
-                        <label for="use-stun">使用STUN/TURN服务器</label>
+                        <label for="use-stun">使用 STUN/TURN 服务器</label>
+                    </div>
+                    <div class="info-box" style="background-color: #e3f2fd; padding: 12px; border-radius: 8px; margin-top: 16px; margin-bottom: 16px;">
+                        <p style="margin: 0; font-size: 14px; color: #0d47a1;">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: text-bottom; margin-right: 6px;">
+                                <circle cx="12" cy="12" r="10"></circle>
+                                <line x1="12" y1="16" x2="12" y2="12"></line>
+                                <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                            </svg> 
+                            提示: 当数字人后端与该页面不在内网（局域网）时，请开启 STUN/TURN 服务器，再启动数字人。
+                        </p>
+                    </div>
+                    <div class="switch-container" id="use-canvas2d-container">
+                        <label class="switch">
+                            <input type="checkbox" id="use-canvas2d">
+                            <span class="slider"></span>
+                        </label>
+                        <label for="use-canvas2d">使用 Canvas 2D API</label>
+                    </div>
+                    <div class="info-box" id="use-canvas2d-info" style="background-color: #e3f2fd; padding: 12px; border-radius: 8px; margin-top: 16px; margin-bottom: 16px;">
+                        <p style="margin: 0; font-size: 14px; color: #0d47a1;">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: text-bottom; margin-right: 6px;">
+                                <circle cx="12" cy="12" r="10"></circle>
+                                <line x1="12" y1="16" x2="12" y2="12"></line>
+                                <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                            </svg> 
+                            提示: 如果 WebGL 不可用，将自动降级使用 Canvas 2D API, 但会占用更多 CPU，无法利用 GPU 加速。
+                        </p>
                     </div>
                     <div class="button-group">
                         <button id="start" class="btn-success">
@@ -3754,8 +3829,8 @@
                     <div class="form-group">
                         <label for="uiAutoHideDelay">自动隐藏等待时间（毫秒）</label>
                         <div class="range-container">
-                            <input type="range" id="uiAutoHideDelay" min="500" max="15000" value="15000">
-                            <input type="number" class="range-value" id="uiAutoHideDelayValue" min="500" max="15000" value="15000">
+                            <input type="range" id="uiAutoHideDelay" min="500" max="15000" value="1500">
+                            <input type="number" class="range-value" id="uiAutoHideDelayValue" min="500" max="15000" value="1500">
                         </div>
                         <div style="font-size:12px;color:#888;margin-top:4px;">范围：0.5秒 ~ 15秒</div>
                     </div>
@@ -3817,11 +3892,12 @@
                             
                             <!-- 第一行图片 -->
                             <div class="bg-presets-row">
-                                <div class="bg-preset-item" data-type="video" data-position="cover" data-src="https://realszr-res.oss-cn-wuhan-lr.aliyuncs.com/static/videos/outup.mp4">
-                                    <video src="https://realszr-res.oss-cn-wuhan-lr.aliyuncs.com/static/videos/outup.mp4" alt="未来科技横屏1">
+                                <div class="bg-preset-item" data-type="video" data-position="cover" data-src="https://jh-vioce.oss-cn-shanghai.aliyuncs.com/2025-06-11/rvsqgjhmoufk8460e22156cbc3eb7500b242c7e6c49741dad7ca.mp4">
+                                    <!-- 阻止视频控制器 ，并且隐藏视频控制器 -->
+                                    <video src="https://jh-vioce.oss-cn-shanghai.aliyuncs.com/2025-06-11/rvsqgjhmoufk8460e22156cbc3eb7500b242c7e6c49741dad7ca.mp4" alt="未来科技横屏1" style="--webkit-media-controls: none!important;"></video>
                                 </div>
-                                <div class="bg-preset-item" data-type="gif" data-position="cover" data-src="https://realszr-res.oss-cn-wuhan-lr.aliyuncs.com/static/images/test-gif-bg1.gif">
-                                    <img src="https://realszr-res.oss-cn-wuhan-lr.aliyuncs.com/static/images/test-gif-bg1.gif" alt="未来科技横屏2">
+                                <div class="bg-preset-item" data-type="video" data-position="cover" data-src="https://realszr-res.oss-cn-wuhan-lr.aliyuncs.com/static/videos/outup.mp4">
+                                    <video src="https://realszr-res.oss-cn-wuhan-lr.aliyuncs.com/static/videos/outup.mp4" alt="未来科技横屏2">
                                 </div>
                             </div>
                             
@@ -4054,17 +4130,8 @@
                         </p>
                     </div>
                     
-                    <div class="form-group" style="display: none; margin-top: 16px;">
-                        <label for="digitalHumanPositionMode">播放媒体时数字人位置模式</label>
-                        <select id="digitalHumanPositionMode" class="form-control" style="margin-bottom: 15px;">
-                            <option value="0">随机位置</option>
-                            <option value="1" selected>始终左下角</option>
-                            <option value="2">始终右下角</option>
-                            <option value="3">左右交替</option>
-                        </select>
-                    </div>
-                    <div class="form-group" style="display: none;">
-                        <label for="digitalHumanWidthSlider">缩小后数字人宽度</label>
+                    <div class="form-group" style="">
+                        <label for="digitalHumanWidthSlider">随数字媒体缩小后数字人宽度</label>
                         <div class="range-container">
                             <input type="range" id="digitalHumanWidthSlider" min="35" max="650" value="300">
                             <input type="number" class="range-value" id="digitalHumanWidthValue" min="35" max="650" value="300">
@@ -4369,6 +4436,21 @@
                         </svg>
                         媒体框控制
                     </div>
+                    
+                    <div class="form-group" style="margin-top: 16px;">
+                        <label for="mediaTechPositionMode">播放媒体时定位模式</label>
+                        <select id="mediaTechPositionMode" class="form-control" style="margin-bottom: 15px;">
+                            <option value="0" selected>随机左右</option>
+                            <option value="1">始终左侧</option>
+                            <option value="2">始终右侧</option>
+                            <option value="3">始终顶部</option>
+                            <!-- 小屏时隐藏该项 -->
+                            <option value="4" id="mediaTechCenterPositionMode">始终中心</option>
+                            <option value="5">始终底部</option>
+                            <option value="6">左右交替</option>
+                        </select>
+                    </div>
+
                     <div class="button-group">
                         <button id="toggle-media-frame" class="control-button" style="position: static; width: auto; height: auto; padding: 10px 20px; margin-bottom: 10px; display: inline-flex; align-items: center;">
                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 8px;">
@@ -4540,6 +4622,8 @@
                         指定唤醒词
                     </div>
 
+                    <div id="wake_info_div" style="margin-bottom: 16px; font-weight: 500; color: var(--text-primary); text-align: center; padding: 8px; border-radius: 8px; background-color: rgba(67, 97, 238, 0.1);">请说出唤醒词，唤醒数字人</div>
+
                     <!-- 唤醒词检测开关 -->
                     <div class="switch-container" style="justify-content: space-between; margin-bottom: 20px;">
                         <label for="wakeup-detection-toggle" style="margin: 0; font-size: 14px; color: var(--text-secondary);">启用人唤醒词检测（必须先说出一次唤醒词，才会开始响应）</label>
@@ -4588,7 +4672,7 @@
                     </div>
                     
                     <!-- 高级设置区域 -->
-                    <div id="face-advanced-settings" style="display: none; margin-top: 15px; border-top: 1px solid var(--border-color); padding-top: 15px;">
+                    <div id="face-advanced-settings" style="margin-top: 15px; border-top: 1px solid var(--border-color); padding-top: 15px;">
                         <div class="setting-group-title" style="margin-bottom: 10px; font-weight: 500; color: var(--text-primary);">
                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 5px;">
                                 <circle cx="12" cy="12" r="3"></circle>
@@ -4826,202 +4910,7 @@
 <script src="./vendors/recorder/pcm.js" type="text/javascript" charset="utf-8"></script>
 <script src="./vendors/face-api/face-api.js" type="text/javascript" charset="utf-8"></script>
 <script type="module" src="./config.js"></script>
-<script type="module" src="./main.js"></script>
-
-<!-- UI 与 数字人外观与位置逻辑 -->
-<script name="ui-and-dh-position" type="text/no" charset="utf-8"></script>
-
-<!-- 人脸检测逻辑 -->
-<script name="face-detection" type="text/no" charset="utf-8">
-    // 人脸检测控制变量
-    window.useFaceDetection = true;
-
-    document.addEventListener('DOMContentLoaded', function() {
-        // 从localStorage加载人脸检测设置
-        const faceDetectionToggle = document.getElementById('face-detection-toggle');
-        try {
-            const savedFaceDetection = localStorage.getItem('useFaceDetection');
-            if (savedFaceDetection !== null) {
-                window.useFaceDetection = savedFaceDetection === 'true';
-                if (faceDetectionToggle) {
-                    faceDetectionToggle.checked = window.useFaceDetection;
-                }
-            }
-        } catch (e) {
-            console.error('加载人脸检测设置失败:', e);
-        }
-        
-        // 监听人脸检测开关状态变化
-        if (faceDetectionToggle) {
-            faceDetectionToggle.addEventListener('change', function() {
-                window.useFaceDetection = this.checked;
-                try {
-                    localStorage.setItem('useFaceDetection', window.useFaceDetection);
-                    showToast(`人脸检测已${window.useFaceDetection ? '开启' : '关闭'}`, window.useFaceDetection ? 'success' : 'info');
-                    console.log(`人脸检测已${window.useFaceDetection ? '开启' : '关闭'}`);
-                } catch (e) {
-                    console.error('保存人脸检测设置失败:', e);
-                }
-            });
-        }
-    });
-</script>
-
-<!-- 添加手机小屏语音识别按钮的事件处理脚本 -->
-<script name="voice-recognition-button" type="text/javascript" charset="utf-8">
-    document.addEventListener('DOMContentLoaded', function() {
-        const voiceButton = document.getElementById('voice-recognition-button');
-        
-        // 获取ASR iframe的引用
-        const asrIframe = document.getElementById('asr-iframe');
-        
-        // 录音状态标志
-        let isRecording = false;
-        
-        // 透明度控制变量
-        let fadeTimeout;
-        const FADE_DELAY = 15000; // 15秒不操作后淡出
-        const DEFAULT_OPACITY = 0.45; // 默认透明度
-        
-        // 设置初始透明度
-        voiceButton.style.opacity = DEFAULT_OPACITY;
-        
-        // 淡出函数
-        function fadeOut() {
-            voiceButton.style.opacity = '0';
-            voiceButton.style.transition = 'opacity 1s ease';
-        }
-        
-        // 重置透明度并设置淡出计时器
-        function resetOpacity() {
-            voiceButton.style.opacity = DEFAULT_OPACITY;
-            voiceButton.style.transition = 'opacity 0.3s ease';
-            
-            // 清除之前的计时器
-            clearTimeout(fadeTimeout);
-            
-            // 设置新的计时器
-            fadeTimeout = setTimeout(fadeOut, FADE_DELAY);
-        }
-        
-        // 初始计时器
-        fadeTimeout = setTimeout(fadeOut, FADE_DELAY);
-        
-        // 添加触摸或鼠标交互时重置透明度
-        voiceButton.addEventListener('mouseover', resetOpacity);
-        voiceButton.addEventListener('touchstart', resetOpacity);
-        
-        // 按下按钮事件
-        function handleButtonDown(event) {
-            event.preventDefault(); // 防止默认行为
-            
-            if (isRecording) return; // 已经在录音中，不重复处理
-            
-            console.log('语音按钮按下，开始录音');
-            voiceButton.classList.add('recording'); // 添加录音状态类
-            isRecording = true;
-            
-            // 重置透明度
-            resetOpacity();
-            
-            // 调用asr/main.js中的startly方法
-            if (asrIframe && asrIframe.contentWindow) {
-                try {
-                    asrIframe.contentWindow.startly();
-                    console.log('成功调用startly()方法');
-                } catch (e) {
-                    console.error('调用startly()方法失败:', e);
-                }
-            }
-        }
-        
-        // 松开按钮事件
-        function handleButtonUp(event) {
-            event.preventDefault(); // 防止默认行为
-            
-            if (!isRecording) return; // 没有在录音，不处理
-            
-            console.log('语音按钮松开，停止录音');
-            voiceButton.classList.remove('recording'); // 移除录音状态类
-            isRecording = false;
-            
-            // 重置透明度
-            resetOpacity();
-            
-            // 调用asr/main.js中的stop方法
-            if (asrIframe && asrIframe.contentWindow) {
-                try {
-                    asrIframe.contentWindow.stop();
-                    console.log('成功调用stop()方法');
-                } catch (e) {
-                    console.error('调用stop()方法失败:', e);
-                }
-            }
-        }
-        
-        // 注册鼠标/触摸事件
-        // 鼠标事件
-        voiceButton.addEventListener('mousedown', handleButtonDown);
-        voiceButton.addEventListener('mouseup', handleButtonUp);
-        voiceButton.addEventListener('mouseleave', handleButtonUp); // 鼠标移出按钮区域也停止录音
-        
-        // 触摸事件（移动设备）
-        voiceButton.addEventListener('touchstart', handleButtonDown);
-        voiceButton.addEventListener('touchend', handleButtonUp);
-        voiceButton.addEventListener('touchcancel', handleButtonUp);
-        
-        // 标签页切换监听，在语音识别标签页时调整按钮位置
-        const tabButtons = document.querySelectorAll('.tab-button');
-        
-        // 初始化页面时设置当前活动标签页的类
-        const activeTabButton = document.querySelector('.tab-button.active');
-        if (activeTabButton) {
-            const tabId = activeTabButton.getAttribute('data-tab');
-            document.body.classList.add(`${tabId}-active`);
-        } else {
-            // 默认设置主页标签为活动状态
-            document.body.classList.add('tab-main-active');
-        }
-        
-        tabButtons.forEach(button => {
-            button.addEventListener('click', function() {
-                const tabId = this.getAttribute('data-tab');
-                
-                // 移除所有标签页相关的类
-                document.body.classList.remove('tab-main-active', 'tab-appearance-active', 'tab-position-active', 'tab-recognition-active');
-                
-                // 添加当前标签页的类
-                document.body.classList.add(`${tabId}-active`);
-                
-                // 重置按钮透明度
-                resetOpacity();
-            });
-        });
-        
-        // 在页面上任何点击都重置透明度
-        document.addEventListener('click', function() {
-            // 检查是否在播放媒体
-            const player = document.getElementById('tech-media-player');
-            if (player && player.classList.contains('active')) {
-                return; // 如果正在播放媒体，不重置透明度
-            }
-            resetOpacity();
-        });
-        
-        // 在页面上任何触摸都重置透明度
-        document.addEventListener('touchstart', function() {
-            // 检查是否在播放媒体
-            const player = document.getElementById('tech-media-player');
-            if (player && player.classList.contains('active')) {
-                return; // 如果正在播放媒体，不重置透明度
-            }
-            resetOpacity();
-        });
-    });
-
-
-    
-</script>
+<!-- <script type="module" src="./main.js"></script> -->
 
 <!-- 人脸注册对话框 -->
 <div id="face-register-dialog" class="modal" style="display: none;">

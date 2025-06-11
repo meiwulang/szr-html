@@ -11,7 +11,7 @@ export function initWebGLContext(canvasElement, vertexShaderSource, fragmentShad
     gl = canvasElement.getContext('webgl') || canvasElement.getContext('experimental-webgl');
     if (!gl) {
         console.error('WebGL不可用，降级到Canvas 2D处理');
-        return false;
+        return null;
     }
 
     // 启用透明度混合
@@ -91,7 +91,8 @@ function createProgram(gl, vertexShader, fragmentShader) {
 }
 
 // 绘制
-export function webglDrawFrame(videoElement, renderWidth, renderHeight, bgColorRGB, tolerance, antiAliasingStrength, spill) {
+export function drawFrameWebGL(videoElement, renderWidth, renderHeight, bgColorRGB, tolerance, antiAliasingStrength, spill) {
+    console.log("正在绘制WebGL");
     if (gl && program && bgColorRGB) {
         // 视口设置为canvas尺寸
         gl.viewport(0, 0, renderWidth, renderHeight);
