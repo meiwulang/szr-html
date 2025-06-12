@@ -92,7 +92,7 @@ function createProgram(gl, vertexShader, fragmentShader) {
 
 // 绘制
 export function drawFrameWebGL(videoElement, renderWidth, renderHeight, bgColorRGB, tolerance, antiAliasingStrength, spill) {
-    console.log("正在绘制WebGL");
+    // console.log("正在绘制WebGL");
     if (gl && program && bgColorRGB) {
         // 视口设置为canvas尺寸
         gl.viewport(0, 0, renderWidth, renderHeight);

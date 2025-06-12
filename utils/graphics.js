@@ -1,4 +1,3 @@
-
 /**
  * RGB 转 HSV 函数
  * @param {number} r - 红色通道值
@@ -86,8 +85,8 @@ export function hexToRgb(hex) {
  * @returns {string} 十六进制颜色值
  */
 export function rgbToHex(r, g, b) {
-    // 参数校验
-    if (!r || !g || !b) {
+    // 参数校验 - 修复对0值的错误判断
+    if (r === undefined || g === undefined || b === undefined) {
         return '#000000';
     }
 
@@ -189,7 +188,6 @@ export function detectDominantColor(ctx, width, height, sampleRate = 1) {
     
     // 使用量化的颜色桶 (将相近颜色归为一组)
     const colorBuckets = {};
-    const quantizationLevel = 8; // 颜色精度 (值越小，量化越粗)
     
     let maxCount = 0;
     let dominantColor = { r: 0, g: 0, b: 0 };

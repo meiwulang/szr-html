@@ -1,367 +1,487 @@
-// DOM元素缓存对象，用于存储获取到的DOM元素
-export const elements = {};
-
+// DOM元素缓存对象，使用弱引用避免内存泄漏
+// const elementRefs = new WeakMap(); // 存储DOM元素的弱引用
+const idToRef = new Map(); // 存储ID到弱引用的映射
 let isInitialized = false;
+
+// 导出供外部使用的elements对象（代理层）
+export const elements = new Proxy({}, {
+  get(target, prop) {
+    // 当访问elements.xxx时，自动获取最新的DOM元素
+    const id = prop.toString();
+    const ref = idToRef.get(id);
+    if (ref) {
+      const element = ref.deref(); // 解引用获取DOM元素
+      if (element && document.contains(element)) {
+        return element;
+      }
+      // 元素已不存在，清理引用
+      idToRef.delete(id);
+    }
+    return null;
+  }
+});
 
 export function domInit() {
     if (isInitialized) {
         console.warn('DOM管理器已经初始化');
         return;
     }
-    // 执行缓存DOM元素到变量的操作，确保DOM元素被提前获取并缓存
+    
+    // 初始化DOM元素缓存
     cacheElements();
+    
+    // 监听DOM变化，自动清理被移除的元素
+    setupDOMObserver();
+    
     isInitialized = true;
 }
 
 // 缓存常用DOM元素，避免重复查询
 function cacheElements() {
     // ----- 零、必要元素 -----
-    elements.sessionId = document.getElementById('sessionid')?.value;
-    elements.mainContainer = document.querySelector('.main-container');
-    elements.uiElements = document.querySelectorAll('[data-ui]');
+    cacheElement('sessionId', 'sessionid');
+    elements.sessionId = document.getElementById('sessionid')?.value; // 保留原始值获取逻辑
+    cacheElement('mainContainer', '.main-container');
+    cacheElement('uiElements', '[data-ui]', true);
+    
     // ----- 测试按钮
-    elements.testMediaPlayerButton = document.getElementById('test-media-player-btn');
-    elements.testChatMediaButton = document.getElementById('test-chat-media');
+    cacheElement('testMediaPlayerButton', 'test-media-player-btn');
+    cacheElement('testChatMediaButton', 'test-chat-media');
+    
     // ----- 数字人重置按钮 -----
-    elements.resetDhButton = document.getElementById('reset-dh-button');
+    cacheElement('resetDhButton', 'reset-dh-button');
+    
+    // ----- VAD语音活动检测相关元素 -----
+    cacheElement('vadToggleButton', 'vad-toggle-button');
+    cacheElement('vadStatus', 'vad-status');
+    cacheElement('vadStatusIndicator', 'vad-status-indicator');
+    cacheElement('vadWaveformContainer', 'vad-waveform-container');
+    cacheElement('vadThresholdSlider', 'vad-threshold-slider');
+    cacheElement('vadThresholdValue', 'vad-threshold-value');
     
     // ----- 知识库相关元素 -----
     // 数据库连接表单元素
-    elements.dbConnectionForm = document.getElementById('db-connection-form');
-    elements.dbUrl = document.getElementById('db-url');
-    elements.dbName = document.getElementById('db-name');
-    elements.dbUsername = document.getElementById('db-username');
-    elements.dbPassword = document.getElementById('db-password');
-    elements.testConnectionBtn = document.getElementById('test-connection');
-    elements.saveConnectionBtn = document.getElementById('save-connection');
-    elements.submitConnectionBtn = document.getElementById('submit-connection');
-    elements.connectionList = document.getElementById('connection-list');
+    cacheElement('dbConnectionForm', 'db-connection-form');
+    cacheElement('dbUrl', 'db-url');
+    cacheElement('dbName', 'db-name');
+    cacheElement('dbUsername', 'db-username');
+    cacheElement('dbPassword', 'db-password');
+    cacheElement('testConnectionBtn', 'test-connection');
+    cacheElement('saveConnectionBtn', 'save-connection');
+    cacheElement('submitConnectionBtn', 'submit-connection');
+    cacheElement('connectionList', 'connection-list');
     
     // 知识库文件上传元素
-    elements.knowledgeFileInput = document.getElementById('knowledge-file-input');
-    elements.knowledgeFileList = document.getElementById('knowledge-file-list');
-    elements.processFilesBtn = document.getElementById('process-files');
-    elements.clearFilesBtn = document.getElementById('clear-files');
+    cacheElement('knowledgeFileInput', 'knowledge-file-input');
+    cacheElement('knowledgeFileList', 'knowledge-file-list');
+    cacheElement('processFilesBtn', 'process-files');
+    cacheElement('clearFilesBtn', 'clear-files');
     
     // ----- 媒体框相关元素 -----
-    elements.mediaFrame = document.getElementById('mediaFrame');
-    elements.mediaContent = document.getElementById('mediaContent');
-    elements.fileInput = document.getElementById('fileInput');
-    elements.uploadZone = document.querySelector('.upload-zone');
-    elements.mediaFrameCloseButton = document.getElementById('mediaFrameCloseButton');
-    elements.mediaRemoveButton = document.getElementById('mediaRemoveButton');
-    elements.animationButtons = document.querySelectorAll('.animation-button');
-    elements.particleCascade = document.querySelector('.particle-cascade');
-    // 数据流效果元素
-    elements.dataStreamLeft = elements.mediaFrame?.querySelector('.data-stream-left');
-    elements.dataStreamRight = elements.mediaFrame?.querySelector('.data-stream-right');
-    elements.dataStreamTop = elements.mediaFrame?.querySelector('.data-stream-top');
-    elements.dataStreamBottom = elements.mediaFrame?.querySelector('.data-stream-bottom');
+    cacheElement('mediaFrame', 'mediaFrame');
+    cacheElement('mediaContent', 'mediaContent');
+    cacheElement('fileInput', 'fileInput');
+    cacheElement('uploadZone', '.upload-zone');
+    cacheElement('mediaFrameCloseButton', 'mediaFrameCloseButton');
+    cacheElement('mediaRemoveButton', 'mediaRemoveButton');
+    cacheElement('animationButtons', '.animation-button', true);
+    cacheElement('particleCascade', '.particle-cascade');
+    
+    // 数据流效果元素（基于mediaFrame的子元素查询）
+    cacheElement('dataStreamLeft', '.data-stream-left', false, 'mediaFrame');
+    cacheElement('dataStreamRight', '.data-stream-right', false, 'mediaFrame');
+    cacheElement('dataStreamTop', '.data-stream-top', false, 'mediaFrame');
+    cacheElement('dataStreamBottom', '.data-stream-bottom', false, 'mediaFrame');
+    
     // 动画按钮组
-    elements.animationButtons = document.querySelectorAll('.animation-button');
+    cacheElement('animationButtons', '.animation-button', true);
+    
     // ----- 语音识别 ifream
-    elements.asrIframe = document.getElementById('asr-iframe');
+    cacheElement('asrIframe', 'asr-iframe');
+    
     // ----- 状态元素
-    elements.canvasStatus = document.getElementById('canvas-status');
-    elements.statusElement = document.getElementById('info_div');
-    elements.asrStatusElement = document.getElementById('asr-status');
-    elements.asrInfoElement = document.getElementById('asr_info_div');
-    elements.windowStatusElement = document.getElementById('canvas-status');
-    elements.wakeupInfoElement = document.getElementById('wake_info_div');
+    cacheElement('canvasStatus', 'canvas-status');
+    cacheElement('statusElement', 'info_div');
+    cacheElement('asrStatusElement', 'asr-status');
+    cacheElement('asrInfoElement', 'asr_info_div');
+    cacheElement('windowStatusElement', 'canvas-status');
+    cacheElement('wakeupInfoElement', 'wake_info_div');
     
     // ----- ASR语音识别相关元素 -----
     // ASR基本元素
-    // elements.wssip = document.getElementById('wssip');
-    // elements.wsslink = document.getElementById('wsslink');
-    // elements.infoWslink = document.getElementById('info_wslink');
-    elements.asrResultArea = document.getElementById('asrVarArea');
-    elements.asrBtnConnect = document.getElementById('asr-btn-connect');
-    elements.asrBtnStart = document.getElementById('asr-btn-start');
-    elements.asrBtnStop = document.getElementById('asr-btn-stop');
-    elements.asrAudioRecord = document.getElementById('asr-audio-record');
+    // cacheElement('wssip', 'wssip');
+    // cacheElement('wsslink', 'wsslink');
+    // cacheElement('infoWslink', 'info_wslink');
+    cacheElement('asrResultArea', 'asrVarArea');
+    cacheElement('asrBtnConnect', 'asr-btn-connect');
+    cacheElement('asrBtnStart', 'asr-btn-start');
+    cacheElement('asrBtnStop', 'asr-btn-stop');
+    cacheElement('asrAudioRecord', 'asr-audio-record');
     
-    elements.asrWakeupWord = document.getElementById('wakeupWord');
-    elements.asrWakeupWordBtn = document.getElementById('wakeupWordBtn');
-    elements.asrWakeupDetectionToggle = document.getElementById('wakeup-detection-toggle');
-    elements.asrWakeupTimeout = document.getElementById('wakeup-timeout');
-    elements.asrWakeupTimeoutValue = document.getElementById('wakeup-timeout-value');
+    cacheElement('asrWakeupWord', 'wakeupWord');
+    cacheElement('asrWakeupWordBtn', 'wakeupWordBtn');
+    cacheElement('asrWakeupDetectionToggle', 'wakeup-detection-toggle');
+    cacheElement('asrWakeupTimeout', 'wakeup-timeout');
+    cacheElement('asrWakeupTimeoutValue', 'wakeup-timeout-value');
     
     // ASR录音模式选择
-    elements.asrMicRadio = document.getElementById('asr-mic-radio');
-    elements.asrFileRadio = document.getElementById('asr-file-radio');
+    cacheElement('asrMicRadio', 'asr-mic-radio');
+    cacheElement('asrFileRadio', 'asr-file-radio');
     
     // ASR模型选择
-    elements.asrTwopassRadio = document.getElementById('asr-2pass-radio');
-    elements.asrOnlineRadio = document.getElementById('asr-online-radio');
-    elements.asrOfflineRadio = document.getElementById('asr-offline-radio');
+    cacheElement('asrTwopassRadio', 'asr-2pass-radio');
+    cacheElement('asrOnlineRadio', 'asr-online-radio');
+    cacheElement('asrOfflineRadio', 'asr-offline-radio');
     
     // ASR文件上传
-    elements.asrUpfile = document.getElementById('asr-upfile');
+    cacheElement('asrUpfile', 'asr-upfile');
     
     // ASR模式设置区域
-    elements.asrMicModeDiv = document.getElementById('asr-mic-mode-div');
-    elements.asrRecModeDiv = document.getElementById('asr-rec-mode-div');
-    elements.asrUseItnDiv = document.getElementById('asr-use-itn-div');
+    cacheElement('asrMicModeDiv', 'asr-mic-mode-div');
+    cacheElement('asrRecModeDiv', 'asr-rec-mode-div');
+    cacheElement('asrUseItnDiv', 'asr-use-itn-div');
     
     // ITN设置
-    elements.asrItnFalse = document.getElementById('asr-itn-false');
-    elements.asrItnTrue = document.getElementById('asr-itn-true');
+    cacheElement('asrItnFalse', 'asr-itn-false');
+    cacheElement('asrItnTrue', 'asr-itn-true');
     
     // 热词设置
-    elements.asrVarHot = document.getElementById('asr-var-hot');
+    cacheElement('asrVarHot', 'asr-var-hot');
     
     // 高级设置
-    elements.asrToggleAdvanced = document.getElementById('asr-toggle-advanced');
-    elements.asrAdvancedSettings = document.getElementById('asr-advanced-settings');
-    elements.settingsModalToggle = document.getElementById('settings-modal-toggle');
+    cacheElement('asrToggleAdvanced', 'asr-toggle-advanced');
+    cacheElement('asrAdvancedSettings', 'asr-advanced-settings');
+    cacheElement('settingsModalToggle', 'settings-modal-toggle');
     
     // 音量控制
-    // elements.thresholdSliderASR = document.getElementById('threshold-slider');
-    // elements.thresholdValueDisplay = document.getElementById('threshold-value-display');
-    // elements.asrSpeakerDetectionToggle = document.getElementById('asr-speaker-detection-toggle');
-    // elements.asrMuteDurationSlider = document.getElementById('asr-mute-duration-slider');
-    // elements.asrMuteDurationValue = document.getElementById('asr-mute-duration-value');
-    // elements.asrVolumeBar = document.getElementById('asr-volume-bar');
-    // elements.asrAudioVolumeBar = document.getElementById('asr-audio-volume-bar');
+    // cacheElement('thresholdSliderASR', 'threshold-slider');
+    // cacheElement('thresholdValueDisplay', 'threshold-value-display');
+    // cacheElement('asrSpeakerDetectionToggle', 'asr-speaker-detection-toggle');
+    // cacheElement('asrMuteDurationSlider', 'asr-mute-duration-slider');
+    // cacheElement('asrMuteDurationValue', 'asr-mute-duration-value');
+    // cacheElement('asrVolumeBar', 'asr-volume-bar');
+    // cacheElement('asrAudioVolumeBar', 'asr-audio-volume-bar');
     
     // 人脸检测相关元素
-    elements.faceDetectionContainer = document.getElementById('face-detection-container');
-    elements.faceVideo = document.getElementById('face-video');
-    elements.faceCanvas = document.getElementById('face-canvas');
-    elements.faceStatus = document.getElementById('face-status');
-    elements.faceControls = document.getElementById('face-controls');
-    elements.faceCloseBtn = document.getElementById('face-close-btn');
-    elements.faceRegisterBtn = document.getElementById('face-register-btn');
+    cacheElement('faceDetectionContainer', 'face-detection-container');
+    cacheElement('faceVideo', 'face-video');
+    cacheElement('faceCanvas', 'face-canvas');
+    cacheElement('faceStatus', 'face-status');
+    cacheElement('faceControls', 'face-controls');
+    cacheElement('faceCloseBtn', 'face-close-btn');
+    cacheElement('faceRegisterBtn', 'face-register-btn');
     
     // 人脸检测设置
-    elements.faceDetectionToggle = document.getElementById('face-detection-toggle');
-    elements.faceAdvancedSettings = document.getElementById('face-advanced-settings');
-    elements.faceVerificationToggle = document.getElementById('face-verification-toggle');
-    elements.faceDetectionInterval = document.getElementById('face-detection-interval');
-    elements.faceDetectionIntervalValue = document.getElementById('face-detection-interval-value');
-    elements.faceVerificationThreshold = document.getElementById('face-verification-threshold');
-    elements.faceVerificationThresholdValue = document.getElementById('face-verification-threshold-value');
-    elements.faceVerificationTimeout = document.getElementById('face-verification-timeout');
-    elements.faceVerificationTimeoutValue = document.getElementById('face-verification-timeout-value');
-    elements.faceClearProfilesBtn = document.getElementById('face-clear-profiles-btn');
+    cacheElement('faceDetectionToggle', 'face-detection-toggle');
+    cacheElement('faceAdvancedSettings', 'face-advanced-settings');
+    cacheElement('faceVerificationToggle', 'face-verification-toggle');
+    cacheElement('faceDetectionInterval', 'face-detection-interval');
+    cacheElement('faceDetectionIntervalValue', 'face-detection-interval-value');
+    cacheElement('faceVerificationThreshold', 'face-verification-threshold');
+    cacheElement('faceVerificationThresholdValue', 'face-verification-threshold-value');
+    cacheElement('faceVerificationTimeout', 'face-verification-timeout');
+    cacheElement('faceVerificationTimeoutValue', 'face-verification-timeout-value');
+    cacheElement('faceClearProfilesBtn', 'face-clear-profiles-btn');
     
     // 人脸注册对话框
-    elements.faceRegisterDialog = document.getElementById('face-register-dialog');
-    elements.faceRegisterClose = document.getElementById('face-register-close');
-    elements.faceRegisterPreview = document.getElementById('face-register-preview');
-    elements.faceRegisterVideo = document.getElementById('face-register-video');
-    elements.faceRegisterCanvas = document.getElementById('face-register-canvas');
-    elements.faceRegisterStatus = document.getElementById('face-register-status');
-    elements.faceProfileName = document.getElementById('face-profile-name');
-    elements.faceRegisterCancel = document.getElementById('face-register-cancel');
-    elements.faceRegisterConfirm = document.getElementById('face-register-confirm');
+    cacheElement('faceRegisterDialog', 'face-register-dialog');
+    cacheElement('faceRegisterClose', 'face-register-close');
+    cacheElement('faceRegisterPreview', 'face-register-preview');
+    cacheElement('faceRegisterVideo', 'face-register-video');
+    cacheElement('faceRegisterCanvas', 'face-register-canvas');
+    cacheElement('faceRegisterStatus', 'face-register-status');
+    cacheElement('faceProfileName', 'face-profile-name');
+    cacheElement('faceRegisterCancel', 'face-register-cancel');
+    cacheElement('faceRegisterConfirm', 'face-register-confirm');
     
     // ----- 一、界面直接元素 -----
     // --- (1) 数字人画板元素
-    elements.mediaElement = document.getElementById('media');
-    elements.canvas = document.getElementById('canvas');
-    // elements.canvas = document.getElementById('canvas');
-    elements.audioElement = document.getElementById('audio');
-    elements.showChatModalButton = document.getElementById('show-chat-modal');
-    elements.settingsButton = document.getElementById('settings-button');
-    elements.closeModalButton = document.getElementById('close-modal');
+    cacheElement('mediaElement', 'media');
+    cacheElement('canvas', 'canvas');
+    cacheElement('audioElement', 'audio');
+    cacheElement('showChatModalButton', 'show-chat-modal');
+    cacheElement('settingsButton', 'settings-button');
+    cacheElement('closeModalButton', 'close-modal');
+    
     // ----- 对话框元素
-    elements.chatModal = document.getElementById('chatModal');
-    elements.chatModalHeader = document.getElementById('chatModalHeader');
-    elements.chatContainer = document.getElementById('chatContainer');
+    cacheElement('chatModal', 'chatModal');
+    cacheElement('chatModalHeader', 'chatModalHeader');
+    cacheElement('chatContainer', 'chatContainer');
+    
     // ----- 小屏下的语音按钮
-    elements.voiceRecognitionButton = document.getElementById('voice-recognition-button');
+    cacheElement('voiceRecognitionButton', 'voice-recognition-button');
+    
     // ----- 科技感媒体播放框
-    elements.techMediaPlayer = document.getElementById('tech-media-player');
+    cacheElement('techMediaPlayer', 'tech-media-player');
 
     // ----- 二、数字人控制面板 -----
     // --- (1) 基础设置面板
-    // 1.数字人控制，启动与关闭
-    elements.settingsModal = document.getElementById('settings-modal');
-    elements.tabsContainer = document.querySelector('.tabs[data-modal="settings"]');
-    elements.tabButtons = document.querySelectorAll('.tab-button');
-    elements.activeTabButton = document.querySelector('.tab-button.active');
-    elements.tabContents = document.querySelectorAll('.tab-content');
-    elements.dragHandle = document.getElementById('drag-handle');
-    elements.useSTUN = document.getElementById('use-stun');
-    elements.useCanvas2DContainer = document.getElementById('use-canvas2d-container');
-    elements.useCanvas2DInfo = document.getElementById('use-canvas2d-info');
-    elements.useCanvas2D = document.getElementById('use-canvas2d');
-    elements.startButton = document.getElementById('start');
-    elements.stopButton = document.getElementById('stop');
-    // 2.远程控制，远程WS连接
-    elements.connectWSButton = document.getElementById('connect-ws-btn');
-    elements.disconWsButton = document.getElementById('disconnect-ws-btn');
-    // 3.对话控制，发送对话
-    elements.echoForm = document.getElementById('echo-form'); // 对话发送表单
-    elements.sendMessageButtonInSettingsModal = elements.echoForm.querySelector('button[type="button"]');
-    elements.messageInput = document.getElementById('message');
-    elements.interruptToggle = document.getElementById('interrupt-toggle');
-    elements.messageTypeSelect = document.getElementById('message-type-select');
-    // 4.人设控制
-    elements.configSelect = document.getElementById('config-select');
-    elements.submitConfigButton = document.getElementById('submit-config');
+    // 1. 数字人控制，启动与关闭
+    cacheElement('settingsModal', 'settings-modal');
+    cacheElement('tabsContainer', '.tabs[data-modal="settings"]');
+    cacheElement('tabButtons', '.tab-button', true);
+    cacheElement('activeTabButton', '.tab-button.active');
+    cacheElement('tabContents', '.tab-content', true);
+    cacheElement('dragHandle', 'drag-handle');
+    cacheElement('useSTUN', 'use-stun');
+    cacheElement('useCanvas2DContainer', 'use-canvas2d-container');
+    cacheElement('useCanvas2DInfo', 'use-canvas2d-info');
+    cacheElement('useCanvas2D', 'use-canvas2d');
+    cacheElement('startButton', 'start');
+    cacheElement('stopButton', 'stop');
+    
+    // 2. 远程控制，远程WS连接
+    cacheElement('connectWSButton', 'connect-ws-btn');
+    cacheElement('disconWsButton', 'disconnect-ws-btn');
+    
+    // 3. 对话控制，发送对话
+    cacheElement('echoForm', 'echo-form'); // 对话发送表单
+    cacheElement('sendMessageButtonInSettingsModal', 'button[type="button"]', false, 'echoForm');
+    cacheElement('messageInput', 'message');
+    cacheElement('interruptToggle', 'interrupt-toggle');
+    cacheElement('messageTypeSelect', 'message-type-select');
+    
+    // 4. 人设控制
+    cacheElement('configSelect', 'config-select');
+    cacheElement('submitConfigButton', 'submit-config');
+    
     // --- (2) 对话框面板
-    elements.chatModal = document.getElementById('chatModal');
-    elements.chatInputArea = document.querySelector('.chat-input-area');
-    elements.closeChatModalButton = document.getElementById('close-chat-modal');
-    elements.chatInput = document.getElementById('chat-input');
-    elements.sendMessageButtonInChatModal = elements.chatModal.querySelector('button[type="button"]');
-    elements.themeButtons = document.getElementById('theme-buttons');
+    cacheElement('chatModal', 'chatModal');
+    cacheElement('chatInputArea', '.chat-input-area');
+    cacheElement('closeChatModalButton', 'close-chat-modal');
+    cacheElement('chatInput', 'chat-input');
+    cacheElement('sendMessageButtonInChatModal', 'button[type="button"]', false, 'chatModal');
+    cacheElement('themeButtons', 'theme-buttons');
+    
     // 查询所有themeButtons的子标签为button的元素
-    elements.themeButtonsBtns = elements.themeButtons.querySelectorAll('button');
-    elements.fontSizeSlider = document.getElementById('fontSizeSlider');
-    elements.fontSizeValue = document.getElementById('fontSizeValue');
-    elements.fontFamilySelect = document.getElementById('fontFamily');
-    elements.modalOpacitySlider = document.getElementById('modalOpacitySlider');
-    elements.modalOpacityValue = document.getElementById('modalOpacityValue');
-    elements.containerOpacitySlider = document.getElementById('containerOpacitySlider');
-    elements.containerOpacityValue = document.getElementById('containerOpacityValue');
-    elements.messageOpacitySlider = document.getElementById('messageOpacitySlider');
-    elements.messageOpacityValue = document.getElementById('messageOpacityValue');
-    elements.hideHeaderCheckbox = document.getElementById('hideHeaderSwitch');
-    elements.hideChatAreaCheckbox = document.getElementById('hideChatAreaSwitch');
-    elements.sendMessageBtn = document.getElementById('sendMessage');
-    elements.chatModalheader = document.querySelector('.chat-modal-header');
-    elements.chatContainer = document.getElementById('chatContainer');
-    elements.chatImages = document.querySelectorAll('.chat-item .chat-message img');
-    elements.imagePreviewModal = document.getElementById('image-preview-modal');
-    elements.imagePreview = document.getElementById('image-preview');
+    cacheElement('themeButtonsBtns', 'button', true, 'themeButtons');
+    cacheElement('fontSizeSlider', 'fontSizeSlider');
+    cacheElement('fontSizeValue', 'fontSizeValue');
+    cacheElement('fontFamilySelect', 'fontFamily');
+    cacheElement('modalOpacitySlider', 'modalOpacitySlider');
+    cacheElement('modalOpacityValue', 'modalOpacityValue');
+    cacheElement('containerOpacitySlider', 'containerOpacitySlider');
+    cacheElement('containerOpacityValue', 'containerOpacityValue');
+    cacheElement('messageOpacitySlider', 'messageOpacitySlider');
+    cacheElement('messageOpacityValue', 'messageOpacityValue');
+    cacheElement('hideHeaderCheckbox', 'hideHeaderSwitch');
+    cacheElement('hideChatAreaCheckbox', 'hideChatAreaSwitch');
+    cacheElement('sendMessageBtn', 'sendMessage');
+    cacheElement('chatModalheader', '.chat-modal-header');
+    cacheElement('chatContainer', 'chatContainer');
+    cacheElement('chatImages', '.chat-item .chat-message img', true);
+    cacheElement('imagePreviewModal', 'image-preview-modal');
+    cacheElement('imagePreview', 'image-preview');
+    
     // --- (2) 外观面板
-    // 1.背景图片设置
-    elements.backgroundContainer = document.getElementById('background-container');
-    elements.backgroundVideo = document.getElementById('background-video');
-    elements.backgroundGif = document.getElementById('background-gif');
-    elements.backgroundImage = document.getElementById('background-image');
-    elements.bgPresetItems = document.querySelectorAll('.bg-preset-item');
-    elements.backgroundUpload = document.getElementById('backgroundUpload');  // 上传背景图片按钮
-    // 2.UI设置
-    elements.uiAutoHideSwitch = document.getElementById('uiAutoHideSwitch');
-    elements.uiAutoHideDelay = document.getElementById('uiAutoHideDelay');
-    elements.uiAutoHideDelayValue = document.getElementById('uiAutoHideDelayValue');
-    // 3.对话框外观
-    elements.chatOpacitySlider = document.getElementById('chatOpacitySlider');
-    elements.chatOpacityValue = document.getElementById('chatOpacityValue');
-    // 4.绿幕设置
-    elements.bgColorPicker = document.getElementById('bgColorPicker');  // 颜色选择器显示十六进制值
-    elements.bgColorValue = document.getElementById('bgColorValue');
-    elements.bgColorPickerButton = document.getElementById('bgColorPickerButton');
-    elements.toleranceSlider = document.getElementById('toleranceSlider');  // 容差滑块
-    elements.toleranceValue = document.getElementById('toleranceValue');
-    elements.antialiasingSlider = document.getElementById('antialiasingSlider');  // 新增：抗锯齿拖动条
-    elements.antialiasingValue = document.getElementById('antialiasingValue');
+    // 1. 背景图片设置
+    cacheElement('backgroundContainer', 'background-container');
+    cacheElement('backgroundVideo', 'background-video');
+    cacheElement('backgroundGif', 'background-gif');
+    cacheElement('backgroundImage', 'background-image');
+    cacheElement('bgPresetItems', '.bg-preset-item', true);
+    cacheElement('backgroundUpload', 'backgroundUpload');  // 上传背景图片按钮
+    
+    // 2. UI设置
+    cacheElement('uiAutoHideSwitch', 'uiAutoHideSwitch');
+    cacheElement('uiAutoHideDelay', 'uiAutoHideDelay');
+    cacheElement('uiAutoHideDelayValue', 'uiAutoHideDelayValue');
+    
+    // 3. 对话框外观
+    cacheElement('chatOpacitySlider', 'chatOpacitySlider');
+    cacheElement('chatOpacityValue', 'chatOpacityValue');
+    
+    // 4. 绿幕设置
+    cacheElement('bgColorPicker', 'bgColorPicker');  // 颜色选择器显示十六进制值
+    cacheElement('bgColorValue', 'bgColorValue');
+    cacheElement('bgColorPickerButton', 'bgColorPickerButton');
+    cacheElement('toleranceSlider', 'toleranceSlider');  // 容差滑块
+    cacheElement('toleranceValue', 'toleranceValue');
+    cacheElement('antialiasingSlider', 'antialiasingSlider');  // 新增：抗锯齿拖动条
+    cacheElement('antialiasingValue', 'antialiasingValue');
+    
     // 新增：WebGL加速设置
-    elements.showPerformanceStats = document.getElementById('showPerformanceStats');
-    elements.performanceStats = document.getElementById('performance-stats');
-    // 5.数字人外观
-    elements.originRatioLockCheckbox = document.getElementById('originRatioLockCheckbox');  // 锁定数字人原始原比例
-    elements.ratioLockCheckbox = document.getElementById('ratioLockCheckbox');  // 锁定数字人当前比例
-    elements.customWidthSlider = document.getElementById('customWidthSlider');  // 数字人宽度滑动条
-    elements.customWidthValue = document.getElementById('customWidthValue');  // 数字人宽度输入框
-    elements.customHeightSlider = document.getElementById('customHeightSlider');  // 数字人高度滑动条
-    elements.customHeightValue = document.getElementById('customHeightValue');  // 数字人高度输入框
+    cacheElement('showPerformanceStats', 'showPerformanceStats');
+    cacheElement('performanceStats', 'performance-stats');
+    
+    // 5. 数字人外观
+    cacheElement('originRatioLockCheckbox', 'originRatioLockCheckbox');  // 锁定数字人原始原比例
+    cacheElement('ratioLockCheckbox', 'ratioLockCheckbox');  // 锁定数字人当前比例
+    cacheElement('customWidthSlider', 'customWidthSlider');  // 数字人宽度滑动条
+    cacheElement('customWidthValue', 'customWidthValue');  // 数字人宽度输入框
+    cacheElement('customHeightSlider', 'customHeightSlider');  // 数字人高度滑动条
+    cacheElement('customHeightValue', 'customHeightValue');  // 数字人高度输入框
+    
     // --- (3) 位置面板
-    // 1.数字人缩小后的位置模式
-    elements.mediaTechPositionModeSelect = document.getElementById('mediaTechPositionMode');  // 播放媒体时数字人缩小后位置模式
-    elements.digitalHumanWidthSlider = document.getElementById('digitalHumanWidthSlider');  // 缩小后的数字人宽度滑动条
-    elements.digitalHumanWidthValue = document.getElementById('digitalHumanWidthValue');  // 缩小后的数字人宽度输入框
-    elements.setCurrentWidthButton = document.getElementById('setCurrentWidthButton');  // "使用当前宽度"按钮
-    elements.xOffsetSlider = document.getElementById('xOffsetSlider');  // 数字人 XY 轴位置
-    elements.xOffsetValue = document.getElementById('xOffsetValue');
-    elements.yOffsetSlider = document.getElementById('yOffsetSlider');
-    elements.yOffsetValue = document.getElementById('yOffsetValue');
+    // 1. 数字人缩小后的位置模式
+    cacheElement('mediaTechPositionModeSelect', 'mediaTechPositionMode');  // 播放媒体时数字人缩小后位置模式
+    cacheElement('digitalHumanWidthSlider', 'digitalHumanWidthSlider');  // 缩小后的数字人宽度滑动条
+    cacheElement('digitalHumanWidthValue', 'digitalHumanWidthValue');  // 缩小后的数字人宽度输入框
+    cacheElement('setCurrentWidthButton', 'setCurrentWidthButton');  // "使用当前宽度"按钮
+    cacheElement('xOffsetSlider', 'xOffsetSlider');  // 数字人 XY 轴位置
+    cacheElement('xOffsetValue', 'xOffsetValue');
+    cacheElement('yOffsetSlider', 'yOffsetSlider');
+    cacheElement('yOffsetValue', 'yOffsetValue');
+    
     // --- 数字人位置快速定位
-    elements.positionLeftBottom = document.getElementById('positionLeftBottom');
-    elements.positionRightBottom = document.getElementById('positionRightBottom');
-    elements.positionCenterMiddle = document.getElementById('positionCenterMiddle');
-    elements.positionCenterBottom = document.getElementById('positionCenterBottom');
-    // 2.背景位置调整
-    elements.bgXOffsetSlider = document.getElementById('bgXOffsetSlider');  // 背景水平位置
-    elements.bgXOffsetValue = document.getElementById('bgXOffsetValue');
-    elements.bgYOffsetSlider = document.getElementById('bgYOffsetSlider');  // 背景垂直位置
-    elements.bgYOffsetValue = document.getElementById('bgYOffsetValue');
-    elements.bgScaleSlider = document.getElementById('bgScaleSlider');  // 背景缩放比例
-    elements.bgScaleValue = document.getElementById('bgScaleValue');
-    elements.bgFitWidth = document.getElementById('bgFitWidth');  // 宽度铺满
-    elements.bgFitHeight = document.getElementById('bgFitHeight');   // 高度铺满
-    elements.bgFitFill = document.getElementById('bgFitFill');
-    // 3.对话框位置调整
-    elements.chatXPositionSlider = document.getElementById('chatXPositionSlider');
-    elements.chatXPositionValue = document.getElementById('chatXPositionValue');
-    elements.chatYPositionSlider = document.getElementById('chatYPositionSlider');
-    elements.chatYPositionValue = document.getElementById('chatYPositionValue');
-    elements.chatPosLeftCenter = document.getElementById('chatPosLeftCenter');
-    elements.chatPosCenterBottom = document.getElementById('chatPosCenterBottom');
-    elements.chatPosRightCenter = document.getElementById('chatPosRightCenter');
-    elements.chatPosLeftBottom = document.getElementById('chatPosLeftBottom');
-    elements.chatPosRightBottom = document.getElementById('chatPosRightBottom');
-    elements.chatWidthSlider = document.getElementById('chatWidthSlider');
-    elements.chatWidthValue = document.getElementById('chatWidthValue');
-    elements.chatHeightSlider = document.getElementById('chatHeightSlider');
-    elements.chatHeightValue = document.getElementById('chatHeightValue');
+    cacheElement('positionLeftBottom', 'positionLeftBottom');
+    cacheElement('positionRightBottom', 'positionRightBottom');
+    cacheElement('positionCenterMiddle', 'positionCenterMiddle');
+    cacheElement('positionCenterBottom', 'positionCenterBottom');
+    
+    // 2. 背景位置调整
+    cacheElement('bgXOffsetSlider', 'bgXOffsetSlider');  // 背景水平位置
+    cacheElement('bgXOffsetValue', 'bgXOffsetValue');
+    cacheElement('bgYOffsetSlider', 'bgYOffsetSlider');  // 背景垂直位置
+    cacheElement('bgYOffsetValue', 'bgYOffsetValue');
+    cacheElement('bgScaleSlider', 'bgScaleSlider');  // 背景缩放比例
+    cacheElement('bgScaleValue', 'bgScaleValue');
+    cacheElement('bgFitWidth', 'bgFitWidth');  // 宽度铺满
+    cacheElement('bgFitHeight', 'bgFitHeight');   // 高度铺满
+    cacheElement('bgFitFill', 'bgFitFill');
+    
+    // 3. 对话框位置调整
+    cacheElement('chatXPositionSlider', 'chatXPositionSlider');
+    cacheElement('chatXPositionValue', 'chatXPositionValue');
+    cacheElement('chatYPositionSlider', 'chatYPositionSlider');
+    cacheElement('chatYPositionValue', 'chatYPositionValue');
+    cacheElement('chatPosLeftCenter', 'chatPosLeftCenter');
+    cacheElement('chatPosCenterBottom', 'chatPosCenterBottom');
+    cacheElement('chatPosRightCenter', 'chatPosRightCenter');
+    cacheElement('chatPosLeftBottom', 'chatPosLeftBottom');
+    cacheElement('chatPosRightBottom', 'chatPosRightBottom');
+    cacheElement('chatWidthSlider', 'chatWidthSlider');
+    cacheElement('chatWidthValue', 'chatWidthValue');
+    cacheElement('chatHeightSlider', 'chatHeightSlider');
+    cacheElement('chatHeightValue', 'chatHeightValue');
+    
     // --- (4) 音乐面板
-    elements.musicPlayer = document.getElementById('music-player');
-    elements.musicPlaylist = document.getElementById('music-playlist');
-    elements.musicPlaylistUl = document.getElementById('music-playlist-ul');
-    elements.musicFileInput = document.getElementById('music-file-input');
-    elements.playSelectedBtn = document.getElementById('play-selected');
-    elements.removeSelectedBtn = document.getElementById('remove-selected');
-    elements.clearPlaylistBtn = document.getElementById('clear-playlist');
-    elements.playPauseBtn = document.getElementById('play-pause');
-    elements.prevTrackBtn = document.getElementById('prev-track');
-    elements.nextTrackBtn = document.getElementById('next-track');
-    elements.volumeSlider = document.getElementById('volume-slider');
-    elements.volumeValue = document.getElementById('volume-value');
-    elements.progressSlider = document.getElementById('music-progress-slider');
-    elements.progressBar = document.getElementById('music-progress-bar');
-    elements.currentTimeDisplay = document.getElementById('current-time');
-    elements.totalTimeDisplay = document.getElementById('total-time');
-    elements.nowPlayingInfo = document.getElementById('now-playing-info');
-    elements.loopModeSelect = document.getElementById('loop-mode');
-    elements.loopCountInput = document.getElementById('loop-count');
-    elements.loopIntervalInput = document.getElementById('loop-interval');
+    cacheElement('musicPlayer', 'music-player');
+    cacheElement('musicPlaylist', 'music-playlist');
+    cacheElement('musicPlaylistUl', 'music-playlist-ul');
+    cacheElement('musicFileInput', 'music-file-input');
+    cacheElement('playSelectedBtn', 'play-selected');
+    cacheElement('removeSelectedBtn', 'remove-selected');
+    cacheElement('clearPlaylistBtn', 'clear-playlist');
+    cacheElement('playPauseBtn', 'play-pause');
+    cacheElement('prevTrackBtn', 'prev-track');
+    cacheElement('nextTrackBtn', 'next-track');
+    cacheElement('volumeSlider', 'volume-slider');
+    cacheElement('volumeValue', 'volume-value');
+    cacheElement('progressSlider', 'music-progress-slider');
+    cacheElement('progressBar', 'music-progress-bar');
+    cacheElement('currentTimeDisplay', 'current-time');
+    cacheElement('totalTimeDisplay', 'total-time');
+    cacheElement('nowPlayingInfo', 'now-playing-info');
+    cacheElement('loopModeSelect', 'loop-mode');
+    cacheElement('loopCountInput', 'loop-count');
+    cacheElement('loopIntervalInput', 'loop-interval');
+    
     // --- (5) 人脸与语音识别面板
-    elements.faceDetectionToggle = document.getElementById('face-detection-toggle');
+    cacheElement('faceDetectionToggle', 'face-detection-toggle');
+    
     // --- (6) 无人直播
-    elements.browseBtn = document.getElementById('browse-folder-btn');
-    elements.nbLivePathInput = document.getElementById('nb-live-path');
-    elements.submitBtn = document.getElementById('nb-path');
-    elements.successToast = document.getElementById('success-toast');
-    elements.toastMessage = document.getElementById('toast-message');
-    elements.submitNbPath = document.getElementById('submit-nb-path');
+    cacheElement('browseBtn', 'browse-folder-btn');
+    cacheElement('nbLivePathInput', 'nb-live-path');
+    cacheElement('submitBtn', 'nb-path');
+    cacheElement('successToast', 'success-toast');
+    cacheElement('toastMessage', 'toast-message');
+    cacheElement('submitNbPath', 'submit-nb-path');
 
     // ----- 测试按钮及测试模态框 -----
-    elements.testButton = document.getElementById('test-button');
-    elements.testModal = document.getElementById('test-modal');
-    elements.testModalHeader = document.getElementById('test-modal-drag-handle');
-    elements.testModalTabs = document.querySelector('.tabs[data-modal="test"]');
-    elements.closeTestModalButton = document.getElementById('close-test-modal');
-    elements.fileInput = document.getElementById('fileInput');
-    elements.toggleMediaFrame = document.getElementById('toggle-media-frame');
-    elements.closeMediaFrame = document.getElementById('close-media-frame');
-    elements.mediaFrameCloseButton = document.getElementById('mediaFrameCloseButton');
-    elements.animationButtons = document.querySelectorAll('.animation-button');
+    cacheElement('testButton', 'test-button');
+    cacheElement('testModal', 'test-modal');
+    cacheElement('testModalHeader', 'test-modal-drag-handle');
+    cacheElement('testModalTabs', '.tabs[data-modal="test"]');
+    cacheElement('closeTestModalButton', 'close-test-modal');
+    cacheElement('fileInput', 'fileInput');
+    cacheElement('toggleMediaFrame', 'toggle-media-frame');
+    cacheElement('closeMediaFrame', 'close-media-frame');
+    cacheElement('mediaFrameCloseButton', 'mediaFrameCloseButton');
+    cacheElement('animationButtons', '.animation-button', true);
 }
 
-// 设置元素的 innerHTML 内容
-export function setInnerHTML(element, htmlContent) {
+// 缓存单个元素（支持通过ID或选择器获取，处理NodeList）
+function cacheElement(propName, selectorOrId, isNodeList = false, parentProp = null) {
+    let element;
+    if (parentProp) {
+        const parent = elements[parentProp];
+        if (!parent) return;
+        element = isNodeList 
+            ? parent.querySelectorAll(selectorOrId) 
+            : parent.querySelector(selectorOrId);
+    } else {
+        element = isNodeList 
+            ? document.querySelectorAll(selectorOrId) 
+            : document.getElementById(selectorOrId) || document.querySelector(selectorOrId);
+    }
+    
+    if (element) {
+        // 使用WeakRef存储弱引用
+        const ref = new WeakRef(element);
+        idToRef.set(propName, ref);
+        
+        // 对于NodeList，递归处理每个元素
+        if (isNodeList && element.length > 0) {
+            for (let i = 0; i < element.length; i++) {
+                const itemProp = `${propName}_${i}`;
+                idToRef.set(itemProp, new WeakRef(element[i]));
+            }
+        }
+    }
+}
+
+// 设置元素的 innerHTML 内容（自动处理元素是否存在）
+export function setInnerHTML(propName, htmlContent) {
+    const element = elements[propName];
     if (element instanceof Element) {
         element.innerHTML = htmlContent;
     }
 }
 
 // 向指定元素添加子元素
-export function appendChildElement(parentElementId, childElement) {
-    const parentElement = elements[parentElementId];
+export function appendChildElement(parentProp, childElement) {
+    const parentElement = elements[parentProp];
     if (parentElement) {
         parentElement.appendChild(childElement);
     }
 }
 
 // 从父元素中移除指定子元素
-export function removeChildElement(parentElementId, childElement) {
-    const parentElement = elements[parentElementId];
+export function removeChildElement(parentProp, childElement) {
+    const parentElement = elements[parentProp];
     if (parentElement) {
         parentElement.removeChild(childElement);
     }
+}
+
+// 监听DOM变化，自动清理被移除的元素
+function setupDOMObserver() {
+    const observer = new MutationObserver((mutations) => {
+        mutations.forEach((mutation) => {
+            // 检查被移除的节点
+            mutation.removedNodes.forEach((node) => {
+                if (node instanceof HTMLElement) {
+                    // 清理以该节点为根的所有引用
+                    const toRemove = new Set();
+                    idToRef.forEach((ref, prop) => {
+                        const element = ref.deref();
+                        if (element && node.contains(element)) {
+                            toRemove.add(prop);
+                        }
+                    });
+                    
+                    toRemove.forEach(prop => {
+                        idToRef.delete(prop);
+                    });
+                }
+            });
+        });
+    });
+    
+    // 观察整个文档的变化
+    observer.observe(document.body, {
+        childList: true,
+        subtree: true
+    });
 }

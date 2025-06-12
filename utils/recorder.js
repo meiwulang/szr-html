@@ -11,6 +11,11 @@ export let isRecording = false;
 // 音频数据缓冲区
 let sampleBuf = new Int16Array(0);
 
+// 预录音缓冲区（用于解决首字截断问题）
+let preRecordBuffer = new Int16Array(0);
+const PRE_RECORD_DURATION = 1000; // 预录音缓冲区时长(毫秒)
+let isPreRecording = false; // 是否处于预录音状态
+
 // 事件回调
 let onVolumeChange = null;
 let onRecordStart = null;
@@ -27,7 +32,14 @@ export function initRecorder(options = {}) {
     type: options.type || "pcm",
     bitRate: options.bitRate || 16,
     sampleRate: options.sampleRate || 16000,
-    onProcess: processRecordingData
+    onProcess: processRecordingData,
+    // 添加音频约束，启用回声消除和噪声抑制
+    audioTrackConstraints: {
+      echoCancellation: true,  // 回声消除
+      noiseSuppression: true,  // 噪声抑制
+      autoGainControl: true,   // 自动增益控制
+      channelCount: 1,         // 单声道录音
+    }
   };
   
   try {
@@ -46,9 +58,45 @@ export function initRecorder(options = {}) {
     // 重置缓冲区
     sampleBuf = new Int16Array(0);
     
+    // 初始化完成后自动启动预录音
+    startPreRecording();
+    
     return true;
   } catch (e) {
     console.error("初始化录音器失败:", e);
+    return false;
+  }
+}
+
+// 启动预录音（静默收集音频数据到预录音缓冲区）
+export function startPreRecording() {
+  if (!recorder) {
+    console.error("录音器未初始化");
+    return false;
+  }
+  
+  // 如果已经在录音，不启动预录音
+  if (isRecording) {
+    return false;
+  }
+  
+  try {
+    recorder.open(() => {
+      // 清空预录音缓冲区
+      preRecordBuffer = new Int16Array(0);
+      
+      // 启动录音但不设置isRecording标志
+      recorder.start();
+      isPreRecording = true;
+      console.log("预录音已启动");
+    }, (err) => {
+      console.error("启动预录音失败:", err);
+      isPreRecording = false;
+    });
+    
+    return true;
+  } catch (e) {
+    console.error("启动预录音失败:", e);
     return false;
   }
 }
@@ -66,30 +114,45 @@ function processRecordingData(buffer, powerLevel, bufferDuration, bufferSampleRa
   }
   
   // 处理录音数据
-  if (isRecording) {
+  if (isRecording || isPreRecording) {
       const data_48k = buffer[buffer.length-1];  
       const array_48k = new Array(data_48k);
       const data_16k = Recorder.SampleData(array_48k, bufferSampleRate, 16000).data;
       
-      // 将新数据添加到缓冲区
-      const newSampleBuf = new Int16Array(sampleBuf.length + data_16k.length);
-      newSampleBuf.set(sampleBuf);
-      newSampleBuf.set(data_16k, sampleBuf.length);
-      sampleBuf = newSampleBuf;
-      
-      // console.log("缓冲区大小:", sampleBuf.length, "音量:", powerLevel);
-      
-      // 按块发送数据到ASR服务
-      const CHUNK_SIZE = 2048; // 块大小
-      
-      // 如果有发送回调并且有足够的数据，按块发送
-      if (onSendAudioData && typeof onSendAudioData === 'function') {
-          while (sampleBuf.length >= CHUNK_SIZE) {
-              const sendBuf = sampleBuf.slice(0, CHUNK_SIZE);
-              sampleBuf = sampleBuf.slice(CHUNK_SIZE);
-              
-              // 调用发送回调，直接发送ArrayBuffer
-              onSendAudioData(sendBuf.buffer, bufferDuration);
+      if (isPreRecording) {
+          // 将数据添加到预录音缓冲区
+          const newPreRecordBuffer = new Int16Array(preRecordBuffer.length + data_16k.length);
+          newPreRecordBuffer.set(preRecordBuffer);
+          newPreRecordBuffer.set(data_16k, preRecordBuffer.length);
+          preRecordBuffer = newPreRecordBuffer;
+          
+          // 限制预录音缓冲区大小
+          const maxPreRecordSamples = 16000 * (PRE_RECORD_DURATION / 1000); // 16kHz采样率下的样本数
+          if (preRecordBuffer.length > maxPreRecordSamples) {
+              preRecordBuffer = preRecordBuffer.slice(preRecordBuffer.length - maxPreRecordSamples);
+          }
+      } else {
+          // 正常录音模式
+          // 将新数据添加到缓冲区
+          const newSampleBuf = new Int16Array(sampleBuf.length + data_16k.length);
+          newSampleBuf.set(sampleBuf);
+          newSampleBuf.set(data_16k, sampleBuf.length);
+          sampleBuf = newSampleBuf;
+          
+          // console.log("缓冲区大小:", sampleBuf.length, "音量:", powerLevel);
+          
+          // 按块发送数据到ASR服务
+          const CHUNK_SIZE = 2048; // 块大小
+          
+          // 如果有发送回调并且有足够的数据，按块发送
+          if (onSendAudioData && typeof onSendAudioData === 'function') {
+              while (sampleBuf.length >= CHUNK_SIZE) {
+                  const sendBuf = sampleBuf.slice(0, CHUNK_SIZE);
+                  sampleBuf = sampleBuf.slice(CHUNK_SIZE);
+                  
+                  // 调用发送回调，直接发送ArrayBuffer
+                  onSendAudioData(sendBuf.buffer, bufferDuration);
+              }
           }
       }
   }
@@ -101,7 +164,7 @@ export function resetAudioBuffer() {
 }
 
 // 开始录音
-export function startRecording() {
+export function startRecording(withPreBuffer = false) {
   if (!recorder) {
     console.error("录音器未初始化");
     return false;
@@ -112,8 +175,18 @@ export function startRecording() {
       // 重置缓冲区
       resetAudioBuffer();
       
+      // 如果需要使用预录音缓冲区
+      if (withPreBuffer && preRecordBuffer.length > 0) {
+        // 将预录音缓冲区的数据添加到正常缓冲区
+        const newSampleBuf = new Int16Array(preRecordBuffer.length);
+        newSampleBuf.set(preRecordBuffer);
+        sampleBuf = newSampleBuf;
+        console.log("使用预录音缓冲区，长度:", preRecordBuffer.length);
+      }
+      
       recorder.start();
       isRecording = true;
+      isPreRecording = false; // 关闭预录音模式
       isRecordingPaused = false;
       console.log("开始录音");
       
@@ -164,6 +237,11 @@ export function stopRecording() {
       // 停止录音后释放麦克风资源
       closeMicrophone();
       
+      // 录音停止后重新启动预录音
+      setTimeout(() => {
+        startPreRecording();
+      }, 300);
+      
       resolve({blob, duration});
     }, (err) => {
       console.error("停止录音失败:", err);
@@ -173,6 +251,11 @@ export function stopRecording() {
       
       // 即使出错也尝试释放麦克风资源
       closeMicrophone();
+      
+      // 录音停止后重新启动预录音
+      setTimeout(() => {
+        startPreRecording();
+      }, 300);
       
       if (onRecordError && typeof onRecordError === 'function') {
         onRecordError(err);
@@ -306,16 +389,38 @@ export function readWavInfo(bytes) {
 export function requestMicrophoneAccess() {
   return new Promise((resolve, reject) => {
     try {
-      navigator.mediaDevices.getUserMedia({ audio: true })
+      // 添加音频约束，启用回声消除和噪声抑制
+      const audioConstraints = {
+        audio: {
+          echoCancellation: true,  // 回声消除
+          noiseSuppression: true,  // 噪声抑制
+          autoGainControl: true,   // 自动增益控制
+          channelCount: 1,         // 单声道录音
+          sampleRate: 16000        // 采样率
+        }
+      };
+      
+      navigator.mediaDevices.getUserMedia(audioConstraints)
         .then((stream) => {
-          console.log("麦克风访问成功");
+          console.log("麦克风访问成功，已启用回声消除和噪声抑制");
           // 关闭测试流
           stream.getTracks().forEach(track => track.stop());
           resolve(true);
         })
         .catch((err) => {
           console.error("麦克风访问失败:", err);
-          reject(err);
+          // 如果高级功能失败，尝试基本访问
+          console.log("尝试基本麦克风访问...");
+          navigator.mediaDevices.getUserMedia({ audio: true })
+            .then((stream) => {
+              console.log("基本麦克风访问成功");
+              stream.getTracks().forEach(track => track.stop());
+              resolve(true);
+            })
+            .catch((basicErr) => {
+              console.error("基本麦克风访问也失败:", basicErr);
+              reject(basicErr);
+            });
         });
     } catch (e) {
       console.error("麦克风访问测试异常:", e);

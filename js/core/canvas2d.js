@@ -43,7 +43,7 @@ export function initCanvas2DContext(canvasElement) {
  * @param {number} yOffset - Y轴位移
  */
 export function drawFrameCanvas2D(videoElement, renderWidth, renderHeight, bgColorRGB, tolerance, antiAliasingStrength, spill) {
-    console.log("正在绘制 canvas");
+    // console.log("正在绘制 canvas");
     if (!c2d || videoElement.paused || videoElement.ended) {
         return;
     }

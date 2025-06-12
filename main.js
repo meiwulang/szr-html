@@ -1,3 +1,4 @@
+import * as AudioProcessor from './utils/audio-processor.js';
 import { getStorage, setStorage } from './utils/storage.js';
 import * as request from './utils/http.js';
 import { detectDominantColor, rgbToHex, hexToRgb } from './utils/graphics.js';
@@ -18,6 +19,16 @@ import {
     appendDetection,
     updateConfig
 } from './utils/speaker-detector.js';
+// 导入VAD相关工具
+import { 
+    initVAD, 
+    startVAD, 
+    stopVAD, 
+    pauseVAD, 
+    resumeVAD,
+    isVADRunning
+} from './utils/vad.js';
+import { createAudioWaveform } from './utils/audio-waveform.js';
 import { elements, domInit } from './js/core/dom.js'
 const els = elements;
 import WebSocketManager, { 
@@ -102,7 +113,7 @@ let asrSentenceTimeoutId = null;
 
 // 扬声器检测相关变量
 let speakerDetectionEnabled = true;
-let wasPausedBySpeaker = true; // 是否因检测到扬声器声音而暂停录音
+let wasPausedBySpeaker = true; // 是否因检测到扬声器声音而处于需要暂停录音的状态
 let speakerVolumeThreshold = 0.001; // 音量阈值
 let speakerHoldTime = 300; // 声音停止后等待恢复的时间(毫秒)
 
@@ -125,6 +136,8 @@ document.addEventListener('DOMContentLoaded', function() {
     //#region 全局初始化
     domInit();
     initASR();
+    
+    // 初始化VAD语音活动检测
     
     //#endregion
 
@@ -391,8 +404,10 @@ document.addEventListener('DOMContentLoaded', function() {
     let isFileMode = false; // 是否为文件模式
     
     // 添加音频音量监测变量
-    let isRecordingPausedByUserForDH = false;
-    let isRecordingPausedByUserForMediaTech = false;
+    // 用户是否关闭数字人说话的录音
+    let userCloseDigitalHumanSpeaking = false;
+    // 用户是否关闭科技媒体播放的录音
+    let userCloseTechMediaSpeaking = false;
     // var lastAudioVolumeTime = 0; // 上次检测到高音量的时间
     // var lastLowVolumeTime = 0; // 上次检测到低音量的时间
     // var audioVolumeThreshold = 20; // 音量阈值，可根据实际情况调整
@@ -423,11 +438,39 @@ document.addEventListener('DOMContentLoaded', function() {
 
     let faceDetectionModuleInitialized = false; // 人脸检测模块初始化状态
 
+    // VAD状态变量
+    let vadInitialized = false;
+    let vadActive = false;
+    let vadPaused = false;
+    let vadWaveform = null;
+    let dhSpeakingVolume = 0;
+    let isDigitalHumanSpeaking = false;
+    let isProcessingVADResult = false;
+
+    // VAD配置
+    const vadConfig = {
+        positiveSpeechThreshold: 0.8,    // 语音检测阈值（越高越严格）
+        negativeSpeechThreshold: 0.8,    // 非语音检测阈值（越高越严格）
+        minSpeechFrames: 4,              // 最小语音帧数
+        preSpeechPadFrames: 1,           // 语音前填充帧数
+        redemptionFrames: 3,             // 恢复帧数
+        frameSamples: 1024,              // 每帧采样数
+        
+        // 麦克风配置
+        additionalAudioConstraints: {
+            echoCancellation: true,      // 回声消除
+            noiseSuppression: true,      // 噪声抑制
+            autoGainControl: true        // 自动增益控制
+        }
+    };
 
     //#endregion 变量定义结束
     
     //#region 数字人基础板块方法定义
     function start() {
+        // 隐藏useCanvas2D
+        els.useCanvas2DContainer.style.display = 'none';
+        els.useCanvas2DInfo.style.display = 'none';
         // 确保先清理资源，避免多个连接实例
         if (pc && pc.connectionState !== 'closed') {
             console.log('检测到已有WebRTC连接，先关闭现有连接...');
@@ -436,6 +479,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 // 等待连接完全关闭
                 setTimeout(() => {
                     console.log('连接已关闭，重新开始连接...');
+                    
                     startConnection();
                 }, 500);
                 return;
@@ -484,6 +528,15 @@ document.addEventListener('DOMContentLoaded', function() {
         pc.addEventListener('track', (evt) => {
             if (evt.track.kind === 'video') {
                 videoElement.srcObject = evt.streams[0];
+                
+                // 禁用视频流中的音频轨道
+                // const audioTracks = evt.streams[0].getAudioTracks();
+                // if (audioTracks && audioTracks.length > 0) {
+                //     audioTracks.forEach(track => {
+                //         track.enabled = false; // 禁用而不是停止，避免影响其他地方
+                //         console.log("已禁用视频流中的音频轨道");
+                //     });
+                // }
                 videoElement.addEventListener('canplaythrough', () => {
                     videoElement.play();
 
@@ -573,9 +626,6 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (useCanvas2D) {
                         canvas2d.initCanvas2DContext(els.canvas);
                         currentCanvasContext = 'canvas2d';
-                        // 隐藏useCanvas2D
-                        els.useCanvas2DContainer.style.display = 'none';
-                        els.useCanvas2DInfo.style.display = 'none';
                     } else {
                         // 在这里添加WebGL初始化代码，就在requestAnimationFrame调用之前
                         // 定义顶点着色器源码
@@ -672,16 +722,10 @@ document.addEventListener('DOMContentLoaded', function() {
                         // 检查是否应该使用WebGL (从UI设置中获取)
                         const webglSupported = webgl.initWebGLContext(els.canvas, vertexShaderSource, fragmentShaderSource, true);
                         currentCanvasContext = 'webgl';
-                        // 隐藏useCanvas2D
-                        els.useCanvas2DContainer.style.display = 'none';
-                        els.useCanvas2DInfo.style.display = 'none';
                         if (!webglSupported) {
                             console.warn('WebGL不可用，将降级使用Canvas 2D API进行处理');
                             canvas2d.initCanvas2DContext(els.canvas);
                             currentCanvasContext = 'canvas2d';
-                            // 隐藏useCanvas2D
-                            els.useCanvas2DContainer.style.display = 'none';
-                            els.useCanvas2DInfo.style.display = 'none';
                         } else {
                             console.log('WebGL初始化成功，');
                         }
@@ -692,24 +736,55 @@ document.addEventListener('DOMContentLoaded', function() {
                     // 开始绘制视频帧
                     animationFrameId = requestAnimationFrame(drawFrame);
                 });
+            // 在音频流处理部分(约730行)添加：
             } else if (evt.track.kind === 'audio') {
                 // 处理音频流，应用延迟
                 const audioStream = evt.streams[0];
-                // 没有延迟，直接设置音频源
+                
+                // 直接使用原始音频流，不做AudioContext处理
                 els.audioElement.srcObject = audioStream;
-
+                
+                // 设置音频属性，强制使用扬声器
+                els.audioElement.setAttribute('playsinline', '');
+                els.audioElement.setAttribute('webkit-playsinline', '');
+                els.audioElement.setAttribute('x5-playsinline', '');
+                els.audioElement.setAttribute('x-webkit-airplay', 'allow');
+                els.audioElement.setAttribute('x5-video-player-type', 'h5');
+                
+                // 设置高音量，避免系统自动切换到听筒
+                els.audioElement.volume = 1.0;
+                
+                // 尝试使用setSinkId API（如果浏览器支持）
+                if (typeof els.audioElement.setSinkId === 'function') {
+                    try {
+                        // 将音频输出设置为扬声器
+                        els.audioElement.setSinkId('');
+                        console.log('已将音频输出设置为默认扬声器');
+                    } catch (err) {
+                        console.warn('无法设置音频输出设备:', err);
+                    }
+                }
+                
+                // 确保自动播放
+                els.audioElement.play().catch(err => {
+                    console.warn('自动播放失败:', err);
+                });
+            
                 // 音频流可用后启动扬声器检测
                 initDetector({
                     volumeThreshold: speakerVolumeThreshold,
                     speakingHoldTime: speakerHoldTime,
                     onSpeakingStart: (volume) => {
                         console.log(`数字人开始说话 (${volume}%)`);
-                        
+                        dhSpeakingVolume = volume;
                         // 如果正在录音且未暂停，则暂停录音
-                        if (isRecording && !isRecordingPaused && speakerDetectionEnabled && !isRecordingPausedByUserForDH) {
+                        if (isRecording && !isRecordingPaused && speakerDetectionEnabled && !userCloseDigitalHumanSpeaking) {
                             try {
                                 pauseRecording();
+                                // 暂停语音活动检测
+                                pauseVADIfActive();
                                 wasPausedBySpeaker = true;
+                                isDigitalHumanSpeaking = true;
                                 updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 检测到数字人正在说话，录音已暂停</span>`);
                             } catch (error) {
                                 console.error('暂停录音失败:', error);
@@ -720,10 +795,13 @@ document.addEventListener('DOMContentLoaded', function() {
                         console.log('数字人停止说话');
                         
                         // 如果录音是由扬声器检测暂停的，则恢复录音
-                        if (isRecording && isRecordingPaused && wasPausedBySpeaker && speakerDetectionEnabled && !isRecordingPausedByUserForDH) {
+                        if (isRecording && isRecordingPaused && wasPausedBySpeaker && speakerDetectionEnabled && !userCloseDigitalHumanSpeaking) {
                             try {
                                 resumeRecording();
+                                // 恢复语音活动检测
+                                resumeVADIfPaused();
                                 wasPausedBySpeaker = false;
+                                isDigitalHumanSpeaking = false;
                                 updateASRStatusHTML(`<span style="color:#06b6d4">✓ 数字人停止说话，录音已恢复</span>`);
                             } catch (error) {
                                 console.error('恢复录音失败:', error);
@@ -731,12 +809,16 @@ document.addEventListener('DOMContentLoaded', function() {
                         }
                     },
                     onSpeaking: (volume) => {
+                        dhSpeakingVolume = volume;
                         // console.log('检测到数字人说话声音:', volume);
                         // 如果正在录音且未暂停，则暂停录音
-                        if (isRecording && !isRecordingPaused && speakerDetectionEnabled && !isRecordingPausedByUserForDH) {
+                        if (isRecording && !isRecordingPaused && speakerDetectionEnabled && !userCloseDigitalHumanSpeaking) {
                             try {
                                 pauseRecording();
+                                // 暂停语音活动检测
+                                pauseVADIfActive();
                                 wasPausedBySpeaker = true;
+                                // isDigitalHumanSpeaking = true; 没必要加
                                 updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 检测到数字人正在说话，录音已暂停</span>`);
                             } catch (error) {
                                 console.error('暂停录音失败:', error);
@@ -794,6 +876,9 @@ document.addEventListener('DOMContentLoaded', function() {
         // 连接ASR
         try {
             await connectASRServer();
+
+            // 自动启动VAD
+            toggleVAD();
         } catch (error) {
             console.error('连接ASR失败:', error);
             showToast('连接ASR失败: ' + error.message, 'error');
@@ -801,18 +886,57 @@ document.addEventListener('DOMContentLoaded', function() {
 
     }
 
+    // 在main.js中找到negotiate函数(约849行)，修改为：
     async function negotiate() {
         try {
-            pc.addTransceiver('video', { direction: 'recvonly' });
-            pc.addTransceiver('audio', { direction: 'recvonly' });
+            // 使用更明确的配置
+            pc.addTransceiver('video', { 
+                direction: 'recvonly',
+                streams: [] // 确保不包含音频
+            });
+            
+            pc.addTransceiver('audio', { 
+                direction: 'recvonly'
+            });
             
             // 等待 createOfferAndSetLocalDescription 完成
             await webrtc.createOfferAndSetLocalDescription(pc);
             
+            // 添加比特率限制
+            // if (pc.localDescription && pc.localDescription.sdp) {
+            //     let sdp = pc.localDescription.sdp;
+                
+            //     // 为视频流添加比特率限制 (400 kbps)
+            //     sdp = sdp.replace(/m=video.*\r\n/g, (match) => {
+            //         return match + 'b=AS:400\r\n';
+            //     });
+                
+            //     // 为音频流添加比特率限制 (64 kbps)
+            //     sdp = sdp.replace(/m=audio.*\r\n/g, (match) => {
+            //         return match + 'b=AS:64\r\n';
+            //     });
+                
+            //     // 更新本地描述
+            //     const newDesc = new RTCSessionDescription({
+            //         type: pc.localDescription.type,
+            //         sdp: sdp
+            //     });
+                
+            //     await pc.setLocalDescription(newDesc);
+            //     console.log("新的SDP:", sdp);
+            //     showToast("已设置比特率限制: 视频 400kbps, 音频 64kbps", "success");
+            //     console.log("已设置比特率限制: 视频 400kbps, 音频 64kbps");
+            // }
+            
             if (pc.signalingState !== "closed") {
                 // 等待 exchangeDescriptions 完成
                 const answer = await webrtc.exchangeDescriptions(pc, pc.localDescription, '/offer');
+                // 发送过去的SDP
+                console.log("发送过去的SDP:", pc.localDescription);
                 els.sessionId = answer.sessionid;
+                
+                // 记录SDP以便调试
+                console.log("SDP Answer:", answer);
             }
         } catch (e) {
             alert(e);
@@ -889,10 +1013,28 @@ document.addEventListener('DOMContentLoaded', function() {
         // 性能监控 - 开始计时
         const startTime = performance.now();
         
-        // 计算FPS
-        const now = performance.now();
-        frameCount++;
+        // 帧率限制逻辑 - 远程连接时降低帧率
+        if (window.limitFPS) {
+            const now = performance.now();
+            const elapsed = now - (window.lastFrameTime || 0);
+            const frameInterval = 1000 / (window.targetFPS || 30);
+            
+            if (elapsed < frameInterval) {
+                // 还没到下一帧的时间，延迟执行
+                animationFrameId = setTimeout(() => {
+                    requestAnimationFrame(drawFrame);
+                }, frameInterval - elapsed);
+                return;
+            }
+            
+            window.lastFrameTime = now;
+        }
         
+        // 计算FPS - 降低更新频率
+        frameCount++;
+        const now = performance.now();
+        
+        // 每500ms更新一次FPS显示
         if (now - lastFpsUpdateTime >= fpsUpdateInterval) {
             currentFps = Math.round((frameCount * 1000) / (now - lastFpsUpdateTime));
             frameCount = 0;
@@ -903,147 +1045,102 @@ document.addEventListener('DOMContentLoaded', function() {
             if (performanceStats) {
                 performanceStats.textContent = `FPS: ${currentFps} | 帧处理时间: ${frameProcessingTime.toFixed(1)}ms`;
             }
-        }
-
-        // 根据锁定比例调整尺寸
-        if (isRatioLocked && customAspectRatio) {
-            // 使用自定义比例而不是原始视频比例
-            dhSize.height = Math.round(dhSize.width / customAspectRatio);
-        }
-
-        // 计算显示尺寸
-        const displayWidth = dhSize.width && dhSize.width > 0 ? dhSize.width : videoElement.videoWidth;
-        const displayHeight = dhSize.height && dhSize.height > 0 ? dhSize.height : videoElement.videoHeight;
-
-        // 计算渲染尺寸（限制最大分辨率）
-        let renderWidth = displayWidth;
-        let renderHeight = displayHeight;
-        
-        // 如果任一维度超过最大分辨率，则进行等比例缩放
-        if (renderWidth > maxCanvasResolution || renderHeight > maxCanvasResolution) {
-            const scaleFactor = maxCanvasResolution / Math.max(renderWidth, renderHeight);
-            renderWidth = Math.floor(renderWidth * scaleFactor);
-            renderHeight = Math.floor(renderHeight * scaleFactor);
+            
+            // 自动检测性能问题并调整
+            if (frameProcessingTime > 30 && !window.limitFPS) { // 如果帧处理时间超过30ms
+                console.log("检测到性能问题，启用性能优化模式");
+                window.limitFPS = true;
+                window.targetFPS = 20;
+            }
         }
 
         // 获取canvas元素
         const canvas = els.canvas;
         
-        // 检查尺寸是否需要更新
-        const sizeChanged = (canvas.width !== renderWidth || 
-                            canvas.height !== renderHeight || 
-                            parseInt(canvas.style.width) !== displayWidth || 
-                            parseInt(canvas.style.height) !== displayHeight ||
-                            lastDisplayWidth !== displayWidth ||
-                            lastDisplayHeight !== displayHeight);
-
-        // const offsetChanged = canvas.style.left !== dhOffset.x + 'px' || 
-        //                      canvas.style.top !== dhOffset.y + 'px';
-        
-        // 更新渲染尺寸和显示尺寸
-        if (sizeChanged) {
-            // 更新跟踪变量
-            lastDisplayWidth = displayWidth;
-            lastDisplayHeight = displayHeight;
-
-            // 获取当前位置，用于保持中心点不变
-            const currentLeft = canvas.style.left ? parseInt(canvas.style.left) : 0;
-            const currentTop = canvas.style.top ? parseInt(canvas.style.top) : 0;
-            const currentWidth = canvas.style.width ? parseInt(canvas.style.width) : displayWidth;
-            const currentHeight = canvas.style.height ? parseInt(canvas.style.height) : displayHeight;
+        // 计算渲染尺寸 - 仅在必要时更新
+        // 使用静态变量跟踪上次更新时间，减少计算频率
+        const UPDATE_SIZE_INTERVAL = 500; // 每500ms最多更新一次尺寸
+        if (!drawFrame.lastSizeUpdateTime || now - drawFrame.lastSizeUpdateTime > UPDATE_SIZE_INTERVAL) {
+            // 根据锁定比例调整尺寸
+            if (isRatioLocked && customAspectRatio) {
+                dhSize.height = Math.round(dhSize.width / customAspectRatio);
+            }
             
-            // 计算中心点偏移
-            const widthDiff = displayWidth - currentWidth;
-            const heightDiff = displayHeight - currentHeight;
-            const newLeft = currentLeft - (widthDiff / 2);
-            const newTop = currentTop - (heightDiff / 2);
+            // 计算显示尺寸
+            const displayWidth = dhSize.width && dhSize.width > 0 ? dhSize.width : videoElement.videoWidth;
+            const displayHeight = dhSize.height && dhSize.height > 0 ? dhSize.height : videoElement.videoHeight;
             
-            // 直接设置渲染尺寸
-            canvas.width = renderWidth;
-            canvas.height = renderHeight;
+            // 计算渲染尺寸（限制最大分辨率）
+            let renderWidth = displayWidth;
+            let renderHeight = displayHeight;
             
-            // 更新显示尺寸
-            canvas.style.width = displayWidth + 'px';
-            canvas.style.height = displayHeight + 'px';
+            // 如果任一维度超过最大分辨率，则进行等比例缩放
+            if (renderWidth > maxCanvasResolution || renderHeight > maxCanvasResolution) {
+                const scaleFactor = maxCanvasResolution / Math.max(renderWidth, renderHeight);
+                renderWidth = Math.floor(renderWidth * scaleFactor);
+                renderHeight = Math.floor(renderHeight * scaleFactor);
+            }
             
-            // 保持中心点不变
-            canvas.style.left = Math.round(newLeft) + 'px';
-            canvas.style.top = Math.round(newTop) + 'px';
+            // 检查尺寸是否需要更新
+            const sizeChanged = (canvas.width !== renderWidth || 
+                                canvas.height !== renderHeight || 
+                                parseInt(canvas.style.width) !== displayWidth || 
+                                parseInt(canvas.style.height) !== displayHeight);
             
-            // 更新全局变量
-            // customWidth = displayWidth;
-            // customHeight = displayHeight;
-            // dhOffset.x = Math.round(newLeft);
-            // dhOffset.y = Math.round(newTop);
-            
-            // 更新UI控件
-            
-            dhSize.width = updateSliderAndInput(els.customWidthSlider, els.customWidthValue, dhSize.width);
-            dhSize.height = updateSliderAndInput(els.customHeightSlider, els.customHeightValue, dhSize.height);
-            dhOffset.x = updateSliderAndInput(els.xOffsetSlider, els.xOffsetValue, Math.round(newLeft));
-            dhOffset.y = updateSliderAndInput(els.yOffsetSlider, els.yOffsetValue, Math.round(newTop));
-            
-            // 添加静态变量记录上一次的尺寸和位置
-            if (!drawFrame.lastDisplayWidth) {
-                drawFrame.lastDisplayWidth = displayWidth;
-                drawFrame.lastDisplayHeight = displayHeight;
-                drawFrame.lastOffsetX = dhOffset.x;
-                drawFrame.lastOffsetY = dhOffset.y;
-                console.log('Canvas尺寸已更新:', displayWidth, 'x', displayHeight, '位置:', dhOffset.x, ',', dhOffset.y);
-            } else if (
-                drawFrame.lastDisplayWidth !== displayWidth || 
-                drawFrame.lastDisplayHeight !== displayHeight || 
-                drawFrame.lastOffsetX !== dhOffset.x || 
-                drawFrame.lastOffsetY !== dhOffset.y
-            ) {
-                // 只有当尺寸或位置真正变化时才打印日志
-                console.log('Canvas尺寸已更新:', displayWidth, 'x', displayHeight, '位置:', dhOffset.x, ',', dhOffset.y);
-                // 更新记录的值
-                drawFrame.lastDisplayWidth = displayWidth;
-                drawFrame.lastDisplayHeight = displayHeight;
-                drawFrame.lastOffsetX = dhOffset.x;
-                drawFrame.lastOffsetY = dhOffset.y;
+            // 只在尺寸变化时更新DOM
+            if (sizeChanged) {
+                // 直接设置渲染尺寸
+                canvas.width = renderWidth;
+                canvas.height = renderHeight;
+                
+                // 更新显示尺寸
+                canvas.style.width = displayWidth + 'px';
+                canvas.style.height = displayHeight + 'px';
+                
+                // 使用centerCanvasInContainer函数居中显示
+                centerCanvasInContainer();
+                
+                // 记录最后一次尺寸更新时间
+                drawFrame.lastSizeUpdateTime = now;
             }
         }
-
-        // if (offsetChanged) {
-        //     canvas.style.left = dhOffset.x + 'px';
-        //     canvas.style.top = dhOffset.y + 'px';
-        //     console.log('位置已更新:', dhOffset.x, ',', dhOffset.y);
-        // }
-
-        // setupCanvasSize(renderWidth, renderHeight, true, true, maxCanvasResolution, 'center', null);
         
-        // 首帧时检测背景颜色
+        // 首帧时检测背景颜色，之后不再每帧都计算
         if (isFirstFrame) {
             // 创建临时Canvas来分析视频帧
             const tempCanvas = document.createElement('canvas');
-            tempCanvas.width = renderWidth;
-            tempCanvas.height = renderHeight;
+            tempCanvas.width = canvas.width;
+            tempCanvas.height = canvas.height;
             const tempCtx = tempCanvas.getContext('2d');
             
             // 在临时Canvas上绘制第一帧
-            tempCtx.drawImage(videoElement, 0, 0, renderWidth, renderHeight);
+            tempCtx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
             
             // 使用优化的背景颜色检测方法
-            bgColorRGB = detectDominantColor(tempCtx, renderWidth, renderHeight);
+            bgColorRGB = detectDominantColor(tempCtx, canvas.width, canvas.height);
             // 更新 inputBgColorHex
             inputBgColorHex = rgbToHex(bgColorRGB.r, bgColorRGB.g, bgColorRGB.b);
             // 更新 bgColorPicker 和 bgColorValue 的值
             els.bgColorPicker.value = inputBgColorHex;
             els.bgColorValue.value = inputBgColorHex;
+            showToast(`自动抠图成功，背景颜色为：${inputBgColorHex}`, "success");
             isFirstFrame = false;
-        } else {
-            // 每帧都更新背景颜色，确保实时反映用户的颜色选择
+        }
+        
+        // 使用当前背景颜色，无需每帧都从hex转换
+        if (!drawFrame.cachedBgColorRGB || inputBgColorHex !== drawFrame.lastBgColorHex) {
             bgColorRGB = hexToRgb(inputBgColorHex);
+            drawFrame.cachedBgColorRGB = bgColorRGB;
+            drawFrame.lastBgColorHex = inputBgColorHex;
+        } else {
+            bgColorRGB = drawFrame.cachedBgColorRGB;
         }
 
-        // 使用WebGL进行绿幕处理
+        // 使用WebGL或Canvas2D进行绿幕处理
         if (currentCanvasContext === 'webgl') {
-            webgl.drawFrameWebGL(videoElement, renderWidth, renderHeight, bgColorRGB, tolerance, antiAliasingStrength, spill);
+            webgl.drawFrameWebGL(videoElement, canvas.width, canvas.height, bgColorRGB, tolerance, antiAliasingStrength, spill);
         } else if (currentCanvasContext === 'canvas2d') {
-            // 使用Canvas 2D API进行绿幕处理
-            canvas2d.drawFrameCanvas2D(videoElement, renderWidth, renderHeight, bgColorRGB, tolerance, antiAliasingStrength, spill);
+            canvas2d.drawFrameCanvas2D(videoElement, canvas.width, canvas.height, bgColorRGB, tolerance, antiAliasingStrength, spill);
         }
 
         // 计算帧处理时间
@@ -1373,6 +1470,7 @@ document.addEventListener('DOMContentLoaded', function() {
                                         console.log('检测到唤醒词:', result.wakeWord.word);
                                         
                                         updateASRStatusHTML(`<span style="color:#06b6d4">✓ 已响应唤醒词: ${result.wakeWord.word}</span>`);
+                                        showToast('唤醒词触发: ' + result.wakeWord.word, 'success');
                                         
                                         // 只有当未唤醒状态时，才发送唤醒词对应的招呼语
                                         if (!isWakeUp) {
@@ -1429,6 +1527,7 @@ document.addEventListener('DOMContentLoaded', function() {
                                         // 未唤醒状态下的普通对话，不做任何处理
                                         console.log('未处于唤醒状态，忽略语音输入');
                                         els.asrInfoElement.innerHTML = `<span style="color:#ff9f1c">⚠️ 请先说唤醒词来开始对话</span>`;
+                                        showToast('请先说唤醒词来开始对话', 'error');
                                     }
 
                                     // 重置唤醒状态计时器的函数
@@ -1443,6 +1542,7 @@ document.addEventListener('DOMContentLoaded', function() {
                                             // 唤醒状态超时
                                             isWakeUp = false;
                                             updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 唤醒状态已超时，请重新唤醒</span>`);
+                                            showToast('唤醒状态已超时，请重新唤醒', 'error');
                                             updateWakeupStatusHTML(`<span style="color:#ff9f1c">数字人已休眠</span>`);
                                             console.log('唤醒状态已超时');
                                             
@@ -3708,8 +3808,29 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
         
+        // 移动端视频自动播放设置
         video.controls = true;
-        video.autoplay = isAutoPlay;
+        // video.autoplay = isAutoPlay;
+        // video.muted = isAutoPlay; // 静音视频可以自动播放
+        video.playsInline = true; // 内联播放
+        video.setAttribute('playsinline', ''); // iOS需要
+        video.setAttribute('webkit-playsinline', ''); // 旧版iOS需要
+        video.setAttribute('x5-playsinline', ''); // 腾讯X5内核需要
+        video.setAttribute('x5-video-player-type', 'h5'); // 腾讯X5视频播放器类型
+        video.setAttribute('x-webkit-airplay', 'allow'); // 允许AirPlay
+        
+        // 如果需要自动播放，在加载完成后尝试播放
+        if (isAutoPlay) {
+            video.oncanplay = function() {
+                const playPromise = video.play();
+                if (playPromise !== undefined) {
+                    playPromise.catch(error => {
+                        console.warn('自动播放失败，可能需要用户交互:', error);
+                        // 显示一个播放按钮或提示用户点击播放
+                    });
+                }
+            };
+        }
         
         video.onloadedmetadata = () => {
             const ratio = video.videoWidth / video.videoHeight;
@@ -3731,6 +3852,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 // }, techMediaPlaySettings.fadeOutTime);
             };
         } 
+
+        // 点击事件实现自动播放
+        video.play();
         
         container.innerHTML = '';
         container.appendChild(video);
@@ -3780,6 +3904,16 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // 创建音频元素
         const audio = document.createElement('audio');
+        
+        // 设置音频属性，强制使用扬声器
+        audio.setAttribute('playsinline', '');
+        audio.setAttribute('webkit-playsinline', '');
+        audio.setAttribute('x5-playsinline', '');
+        audio.setAttribute('x-webkit-airplay', 'allow');
+        audio.setAttribute('x5-video-player-type', 'h5');
+        
+        // 设置高音量，避免系统自动切换到听筒
+        audio.volume = 1.0;
         
         // 智能判断参数类型
         let fileName = '';
@@ -4416,41 +4550,32 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
         
-        try {
-            // 初始化录音器
-            const recorder = await initASRRecorder();
-            
-            // 开始录音
-            try {            
-                // 清空结果区域
-                if (els.asrResultArea) {
-                    els.asrResultArea.value = '';
-                }
-                
-                // 开始录音
-                const result = await startRecording();
-                
-                if (!result) {
-                    throw new Error("启动录音失败");
-                }
-                
-                console.log("ASR录音开始");
-                
-                els.asrBtnStart.disabled = true;
-                els.asrBtnStop.disabled = false;
-                updateASRStatusHTML('<span style="color:green">正在录音并识别...</span>');
-
-                return true;
-            } catch (error) {
-                console.error("开始ASR录音失败:", error);
-                throw new Error(`开始录音失败: ${error.message || '未知错误'}`);
+        // 开始录音
+        try {            
+            // 清空结果区域
+            if (els.asrResultArea) {
+                els.asrResultArea.value = '';
             }
             
-        } catch (error) {
-            console.error('启动录音失败:', error);
-            updateASRStatusHTML('<span style="color:red">启动录音失败: ' + error.message + '</span>');
-        }
+            // 开始录音
+            const result = await startRecording();
+            
+            if (!result) {
+                throw new Error("启动录音失败");
+            }
+            
+            console.log("ASR录音开始");
+            
+            els.asrBtnStart.disabled = true;
+            els.asrBtnStop.disabled = false;
+            updateASRStatusHTML('<span style="color:green">正在录音并识别...</span>');
 
+            return true;
+        } catch (error) {
+            console.error("开始ASR录音失败:", error);
+            throw new Error(`开始录音失败: ${error.message || '未知错误'}`);
+        }
+           
     }
     
     /**
@@ -4723,15 +4848,22 @@ document.addEventListener('DOMContentLoaded', function() {
 
     
     function startMediaSpeakerDetection(mediaElement) {
+        // 使用节流函数限制事件处理频率
+        let lastProcessTime = 0;
+        const throttleInterval = 200; // 每200ms最多处理一次
+        
         mediaElement.addEventListener('timeupdate', function () {
-            if (mediaElement.paused && !isRecordingPausedByUserForMediaTech) {
+            const now = Date.now();
+            if (now - lastProcessTime < throttleInterval) return;
+            lastProcessTime = now;
+            
+            if (mediaElement.paused && !userCloseTechMediaSpeaking) {
                 console.log('视频处于暂停状态');
                 setTimeout(() => {
                     resumeRecording();
                     updateASRStatusHTML(`<span style="color:#ff9f1c">⚠️ 检测到视频声音暂停，录音已恢复</span>`);
                 }, speakerHoldTime);
-            } else if (!isRecordingPausedByUserForMediaTech) {
-                console.log('视频正在播放');
+            } else if (!userCloseTechMediaSpeaking) {
                 pauseRecording();
                 updateASRStatusHTML(`<span style="color:#2ec4b6"> 检测到视频声音播放，录音已暂停</span>`);
             }
@@ -5185,9 +5317,11 @@ document.addEventListener('DOMContentLoaded', function() {
     function initializeDHModules() {
         initStorages();
         initializeDHVariables();
+        initASRRecorder();
+        initFaceDetectionModule();
+        initializeVAD();
         addSystemEventListener();
         initializeUI();
-        initFaceDetectionModule();
         fixVoiceButtonForProduction();
     }
 
@@ -5602,6 +5736,7 @@ document.addEventListener('DOMContentLoaded', function() {
             els.bgColorPicker.value = inputBgColorHex;
             // 更新背景颜色值
             els.bgColorValue.value = inputBgColorHex;
+            showToast(`一键抠图成功，背景颜色为：${inputBgColorHex}`, "success");
         });
 
 
@@ -6667,6 +6802,12 @@ document.addEventListener('DOMContentLoaded', function() {
             console.log('按下按钮，开始录音');
             this.classList.add('recording');
             isRecording = true;
+            // 停止此时的 VAD
+            pauseVADIfActive();
+
+            // 暂时移除按钮的 data-ui 属性
+            this.removeAttribute('data-ui');
+            els.uiElements = document.querySelectorAll('[data-ui]');
             
             try {
                 if (asrIframe && asrIframe.contentWindow) {
@@ -6685,6 +6826,13 @@ document.addEventListener('DOMContentLoaded', function() {
             console.log('松开按钮，停止录音');
             this.classList.remove('recording');
             isRecording = false;
+
+            // 恢复此时的 VAD
+            resumeVADIfPaused();
+
+            // 恢复按钮的 data-ui 属性
+            this.setAttribute('data-ui', 'ui');
+            els.uiElements = document.querySelectorAll('[data-ui]');
             
             try {
                 if (asrIframe && asrIframe.contentWindow) {
@@ -6708,6 +6856,12 @@ document.addEventListener('DOMContentLoaded', function() {
             console.log('触摸开始，开始录音');
             this.classList.add('recording');
             isRecording = true;
+            // 停止此时的 VAD
+            pauseVADIfActive();
+
+            // 暂时移除按钮的 data-ui 属性
+            this.removeAttribute('data-ui');
+            els.uiElements = document.querySelectorAll('[data-ui]');
             
             try {
                 if (asrIframe && asrIframe.contentWindow) {
@@ -6730,6 +6884,13 @@ document.addEventListener('DOMContentLoaded', function() {
             console.log('触摸结束，停止录音');
             this.classList.remove('recording');
             isRecording = false;
+
+            // 恢复此时的 VAD
+            resumeVADIfPaused();
+
+            // 恢复按钮的 data-ui 属性
+            this.setAttribute('data-ui', 'ui');
+            els.uiElements = document.querySelectorAll('[data-ui]');
             
             try {
                 if (asrIframe && asrIframe.contentWindow) {
@@ -6744,6 +6905,9 @@ document.addEventListener('DOMContentLoaded', function() {
         };
         
         newButton.ontouchcancel = newButton.ontouchend;
+
+        // 由于该按钮时 data-ui 类型，所以需要重新获取所有data-ui类型的dom
+        els.uiElements = document.querySelectorAll('[data-ui]');
         
         console.log('语音按钮修复完成');
     }
@@ -7836,6 +8000,421 @@ document.addEventListener('DOMContentLoaded', function() {
         setupCanvasSize(defaultWidth, defaultHeight);
         centerCanvasInContainer();
     }
+
+    /**
+     * 初始化VAD功能
+     * @returns {Promise<boolean>} 初始化是否成功
+     */
+    function initializeVAD() {
+        try {
+            // 检查是否已初始化
+            if (vadInitialized) {
+                return true;
+            }
+            
+            // 初始化VAD
+            const result = initVAD({
+                ...vadConfig,
+                
+                // 语音开始回调
+                onSpeechStart: handleVADSpeechStart,
+                
+                // 语音结束回调
+                onSpeechEnd: handleVADSpeechEnd,
+                
+                // VAD误触发回调
+                onVADMisfire: () => {
+                    console.log("VAD误触发");
+                    stopVADRecording();
+                },
+                
+                // 帧处理回调
+                onFrameProcessed: handleVADFrameProcessed,
+                
+                // 错误回调
+                onError: (error) => {
+                    console.error("VAD错误:", error);
+                    showToast(`VAD错误: ${error.message || '未知错误'}`, 'error');
+                }
+            });
+            
+            if (result) {
+                vadInitialized = true;
+                
+                // 创建音波可视化组件
+                if (els.vadWaveformContainer) {
+                    vadWaveform = createAudioWaveform({
+                        container: els.vadWaveformContainer,
+                        barCount: 5,
+                        barWidth: 3,
+                        barGap: 3,
+                        barHeight: 20,
+                        activeColor: '#007AFF',
+                        inactiveColor: '#666',
+                        minHeight: 8,
+                        maxHeight: 20
+                    });
+                }
+                
+                // 添加VAD控制按钮事件
+                if (els.vadToggleButton) {
+                    els.vadToggleButton.addEventListener('click', toggleVAD);
+                }
+                
+                console.log("VAD初始化成功");
+                return true;
+            } else {
+                console.error("VAD初始化失败");
+                return false;
+            }
+        } catch (error) {
+            console.error("初始化VAD时出错:", error);
+            return false;
+        }
+    }
+
+    /**
+     * 处理VAD检测到语音开始
+     */
+    function handleVADSpeechStart() {
+        console.log("检测到语音开始");
+        
+        // 如果数字人正在说话，不处理
+        if (isDigitalHumanSpeaking) {
+            console.log("数字人正在说话，忽略用户语音输入");
+            return;
+        }
+        
+        // 更新音波状态
+        if (vadWaveform) {
+            vadWaveform.updateState(true);
+        }
+        
+        // 开始录音 - 使用预录音缓冲区
+        startVADRecording(true);
+        
+        // 更新UI状态
+        updateVADStatusHTML("<span style='color:#2ec4b6'>正在聆听...</span>");
+        
+        // 如果有VAD状态指示器，更新其状态
+        if (els.vadStatusIndicator) {
+            els.vadStatusIndicator.classList.add('active');
+        }
+    }
+
+    /**
+     * 处理VAD检测到语音结束
+     * @param {Float32Array} audioData 音频数据
+     * @param {string} wavBase64 Base64编码的WAV格式音频
+     */
+    async function handleVADSpeechEnd(audioData, wavBase64) {
+        console.log("检测到语音结束，音频长度:", audioData.length);
+        
+        // 防止重复处理
+        if (isProcessingVADResult) {
+            return;
+        }
+        
+        isProcessingVADResult = true;
+        
+        try {
+            // 更新音波状态
+            if (vadWaveform) {
+                vadWaveform.updateState(false);
+            }
+            
+            // 停止录音
+            await stopVADRecording();
+            
+            // 如果音频太短，忽略
+            if (audioData.length < 8000) { // 约0.5秒
+                console.log("音频太短，忽略");
+                updateVADStatusHTML("<span style='color:#ff9f1c'>音频太短，请再说一次</span>");
+                isProcessingVADResult = false;
+                return;
+            }
+            
+            // 更新UI状态
+            updateVADStatusHTML("<span style='color:#4361ee'>正在处理语音...</span>");
+            
+            // 发送音频数据到语音识别服务
+            // 这里使用您项目中已有的ASR功能或调用API
+            // 例如：
+            // const text = await sendAudioToASR(wavBase64);
+            
+            // 模拟发送到ASR
+            console.log("发送音频数据到ASR服务");
+            
+            // TODO: 这里应该调用您项目中的ASR功能
+            // 示例：如果您有handleASRResult函数处理ASR结果
+            // const text = await sendAudioToASR(wavBase64);
+            // if (text) {
+            //     handleASRResult(text);
+            // }
+            
+            // 更新UI状态
+            updateVADStatusHTML("<span style='color:#2ec4b6'>语音已处理</span>");
+            
+            // 如果有VAD状态指示器，更新其状态
+            if (els.vadStatusIndicator) {
+                els.vadStatusIndicator.classList.remove('active');
+            }
+        } catch (error) {
+            console.error("处理VAD语音结束事件时出错:", error);
+            updateVADStatusHTML(`<span style="color:#f72585">处理语音时出错: ${error.message || '未知错误'}</span>`);
+        } finally {
+            isProcessingVADResult = false;
+        }
+    }
+
+    /**
+     * 处理VAD帧处理结果
+     * @param {Object} probabilities VAD概率数据
+     */
+    function handleVADFrameProcessed(probabilities) {
+        // 更新音波可视化
+        if (vadWaveform && vadWaveform.isActive()) {
+            vadWaveform.updateState(true, probabilities);
+        }
+        
+        // 检查数字人是否在说话（这里需要根据您的项目实现）
+        // 例如，您可以检查音频/视频元素是否在播放
+        // checkDigitalHumanSpeaking();
+        
+    }
+
+    /**
+     * 检查数字人是否在说话
+     */
+    // function checkDigitalHumanSpeaking() {
+    //     // 获取相关音频/视频元素
+    //     const dhAudioElement = els.audioElement;
+    //     const dhVideoElement = els.videoElement;
+    //     const mediaElements = document.querySelectorAll('audio, video');
+    //     let isSpeaking = false;
+        
+    //     // 检查主要的数字人音频/视频元素
+    //     if (dhSpeakingVolume > 0) {
+    //         isSpeaking = true;
+    //     } else {
+    //         // 检查其他可能的媒体元素（例如动态创建的）
+    //         mediaElements.forEach(element => {
+    //             // 排除用户的麦克风输入
+    //             if (!element.classList.contains('user-mic') && 
+    //                 !element.paused && 
+    //                 !element.muted && 
+    //                 element.volume > 0) {
+    //                 isSpeaking = true;
+    //             }
+    //         });
+    //     }
+        
+    //     // 状态变化处理
+    //     if (isSpeaking && !isDigitalHumanSpeaking) {
+    //         isDigitalHumanSpeaking = true;
+    //         pauseVADIfActive();
+    //     } else if (!isSpeaking && isDigitalHumanSpeaking) {
+    //         // 添加短暂延迟，避免句子间停顿导致误判
+    //         setTimeout(() => {
+    //             // 再次检查，确保真的停止了
+    //             const stillSpeaking = checkIfStillSpeaking();
+    //             if (!stillSpeaking) {
+    //                 isDigitalHumanSpeaking = false;
+    //                 resumeVADIfPaused();
+    //             }
+    //         }, 500); // 500ms延迟
+    //     }
+    // }
+
+    /**
+     * 辅助函数：再次检查是否仍在说话
+     * @returns {boolean} 是否仍在说话
+     */
+    function checkIfStillSpeaking() {
+        const dhAudioElement = els.dhAudioElement;
+        const dhVideoElement = els.dhVideoElement;
+        const mediaElements = document.querySelectorAll('audio, video');
+        
+        if (dhAudioElement && !dhAudioElement.paused && !dhAudioElement.muted) {
+            return true;
+        } else if (dhVideoElement && !dhVideoElement.paused && !dhVideoElement.muted) {
+            return true;
+        }
+        
+        // 检查其他媒体元素
+        for (const element of mediaElements) {
+            if (!element.classList.contains('user-mic') && 
+                !element.paused && 
+                !element.muted && 
+                element.volume > 0) {
+                return true;
+            }
+        }
+        
+        return false;
+    }
+
+    /**
+     * 如果VAD活动，暂停它
+     */
+    function pauseVADIfActive() {
+        if (vadActive && !vadPaused) {
+            try {
+                pauseVAD();
+                vadPaused = true;
+                console.log("数字人正在说话，VAD已暂停");
+                updateVADStatusHTML("<span style='color:#ff9f1c'>数字人正在说话，VAD已暂停</span>");
+            } catch (error) {
+                console.error("暂停VAD时出错:", error);
+            }
+        }
+    }
+
+    /**
+     * 如果VAD被暂停，恢复它
+     */
+    function resumeVADIfPaused() {
+        if (vadActive && vadPaused) {
+            try {
+                resumeVAD();
+                vadPaused = false;
+                console.log("数字人停止说话，VAD已恢复");
+                updateVADStatusHTML("<span style='color:#2ec4b6'>语音识别已恢复</span>");
+            } catch (error) {
+                console.error("恢复VAD时出错:", error);
+            }
+        }
+    }
+
+    /**
+     * 开始VAD录音
+     */
+    function startVADRecording(withPreBuffer = false) {
+        try {
+            if (!isRecording) {
+                startRecording(withPreBuffer);
+                console.log("VAD触发录音开始");
+            } else if (isRecordingPaused) {
+                resumeRecording();
+                console.log("VAD触发录音恢复");
+            }
+        } catch (error) {
+            console.error("开始VAD录音时出错:", error);
+        }
+    }
+
+    /**
+     * 停止VAD录音
+     */
+    async function stopVADRecording() {
+        try {
+            if (isRecording) {
+                // 等语音识别一句结束后再停止录音
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                await stopRecording();
+                console.log("VAD触发录音停止");
+            }
+        } catch (error) {
+            console.error("停止VAD录音时出错:", error);
+        }
+    }
+
+    /**
+     * 切换VAD状态
+     */
+    function toggleVAD() {
+        try {
+            if (vadActive) {
+                stopVAD();
+                vadActive = false;
+                vadPaused = false;
+                console.log("VAD已停止");
+                updateVADStatusHTML("<span style='color:#ff9f1c'>语音监听已关闭</span>");
+                
+                // 更新按钮状态
+                if (els.vadToggleButton) {
+                    els.vadToggleButton.textContent = "开启语音监听";
+                    els.vadToggleButton.classList.remove('active');
+                }
+                
+                // 更新音波状态
+                if (vadWaveform) {
+                    vadWaveform.updateState(false);
+                }
+            } else {
+                startVAD();
+                vadActive = true;
+                console.log("VAD已启动");
+                updateVADStatusHTML("<span style='color:#2ec4b6'>语音监听已开启</span>");
+                
+                // 更新按钮状态
+                if (els.vadToggleButton) {
+                    els.vadToggleButton.textContent = "关闭语音监听";
+                    els.vadToggleButton.classList.add('active');
+                }
+            }
+        } catch (error) {
+            console.error("切换VAD状态时出错:", error);
+            showToast(`切换语音监听状态失败: ${error.message || '未知错误'}`, 'error');
+        }
+    }
+
+    /**
+     * 更新VAD状态HTML
+     * @param {string} html HTML内容
+     */
+    function updateVADStatusHTML(html) {
+        if (els.vadStatus) {
+            els.vadStatus.innerHTML = html;
+        }
+    }
+
+    /**
+     * 配置音频元素，强制使用扬声器输出而非听筒
+     * @param {HTMLAudioElement} audioElement 要配置的音频元素
+     */
+    function configureAudioForMobile(audioElement) {
+        if (!audioElement) return;
+        
+        // 设置音频属性，强制使用扬声器
+        audioElement.setAttribute('playsinline', '');
+        audioElement.setAttribute('webkit-playsinline', '');
+        audioElement.setAttribute('x5-playsinline', '');
+        audioElement.setAttribute('x-webkit-airplay', 'allow');
+        audioElement.setAttribute('x5-video-player-type', 'h5');
+        
+        // 设置高音量，避免系统自动切换到听筒
+        audioElement.volume = 1.0;
+        
+        // 在iOS上，需要特殊处理
+        const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+        if (isIOS) {
+            // 在iOS上，必须添加这些属性
+            audioElement.setAttribute('controls', '');
+            audioElement.controls = false; // 隐藏控件但保持属性存在
+        }
+        
+        // 尝试使用setSinkId API（如果浏览器支持）
+        if (typeof audioElement.setSinkId === 'function') {
+            navigator.mediaDevices.enumerateDevices()
+                .then(devices => {
+                    // 查找扬声器设备
+                    const speakers = devices.filter(device => device.kind === 'audiooutput');
+                    if (speakers.length > 0) {
+                        // 优先选择非听筒的扬声器
+                        const speaker = speakers.find(s => s.label.toLowerCase().includes('speaker')) || speakers[0];
+                        return audioElement.setSinkId(speaker.deviceId);
+                    }
+                })
+                .then(() => {
+                    console.log('已将音频输出设置为扬声器');
+                })
+                .catch(err => {
+                    console.warn('无法设置音频输出设备:', err);
+                });
+        }
+    }
+
     //#endregion 方法定义结束
 
     //#region 音乐板块方法定义
