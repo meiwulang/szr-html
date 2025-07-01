@@ -154,3 +154,11 @@ function applyOptimizedAntiAliasing(imageData, width, height, strength) {
         }
     }
 }
+
+/**
+ * 清空canvas2d
+ */
+export function clearCanvas2D() {
+    c2d.clearRect(0, 0, c2d.canvas.width, c2d.canvas.height);
+}
+

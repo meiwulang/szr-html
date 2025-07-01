@@ -4203,7 +4203,7 @@
                             <input type="number" class="range-value" id="yOffsetValue" min="-1900" max="1900" value="0">
                         </div>
                     </div>
-                    <div class="info-box" style="background-color: #e3f2fd; padding: 12px; border-radius: 8px; margin-top: 16px;">
+                    <div class="info-box" style="background-color: #e3f2fd; padding: 12px; border-radius: 8px; margin-top: 16px; margin-bottom: 20px;">
                         <p style="margin: 0; font-size: 14px; color: #0d47a1;">
                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: text-bottom; margin-right: 6px;">
                                 <circle cx="12" cy="12" r="10"></circle>
@@ -4214,8 +4214,8 @@
                         </p>
                     </div>
                     
-                    <div class="form-group" style="">
-                        <label for="digitalHumanWidthSlider">随数字媒体缩小后数字人宽度</label>
+                    <div class="form-group" style="display: none;">
+                        <label for="digitalHumanWidthSlider">随媒体框运动后数字人缩放至的宽度</label>
                         <div class="range-container">
                             <input type="range" id="digitalHumanWidthSlider" min="35" max="650" value="300">
                             <input type="number" class="range-value" id="digitalHumanWidthValue" min="35" max="650" value="300">
@@ -4432,7 +4432,7 @@
                     </div>
                 </div>
 
-                <div class="modal-section">
+                <div class="modal-section" style="display: none;">
                     <div class="section-subtitle">
                         聊天框背景
                     </div>
@@ -4455,7 +4455,7 @@
                     </div> -->
                 </div>
 
-                <div class="modal-section">
+                <div class="modal-section" style="display: none;">
                     <div class="section-subtitle">
                         用户消息背景
                     </div>
@@ -4481,7 +4481,7 @@
                     </div>
                 </div>
 
-                <div class="modal-section">
+                <div class="modal-section" style="display: none;">
                     <div class="section-subtitle">
                         系统消息背景
                     </div>
@@ -4696,10 +4696,10 @@
                 </div>
 
                 <div class="modal-section">
-                    <div class="section-title">语音自动识别</div>
+                    <div class="section-title">语音活动检测</div>
                     <div class="control-section">
                         <div class="form-group">
-                            <label style="font-size: 13px; color: var(--text-secondary);">语音活动检测：<span id="vad-status">语音监听未启动</span></label>
+                            <label style="font-size: 13px; color: var(--text-secondary);">活动状态检测：<span id="vad-status">语音监听未启动</span></label>
                             <button id="vad-toggle-button" class="btn-primary" style="width: 100%;">
                                 开启语音活动检测
                             </button>
@@ -4775,7 +4775,7 @@
                     </div>
                     
                     <!-- 高级设置区域 -->
-                    <div id="face-advanced-settings" style="margin-top: 15px; border-top: 1px solid var(--border-color); padding-top: 15px;">
+                    <div id="face-advanced-settings" style="margin-top: 15px; border-top: 1px solid var(--border-color); padding-top: 15px; display: none;">
                         <div class="setting-group-title" style="margin-bottom: 10px; font-weight: 500; color: var(--text-primary);">
                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 5px;">
                                 <circle cx="12" cy="12" r="3"></circle>
@@ -4834,7 +4834,7 @@
                         </button>
                     </div>
                     
-                    <div class="info-box" style="background-color: #e3f2fd; padding: 10px; border-radius: 4px; margin-top: 15px; border-left: 3px solid #2196f3;">
+                    <div class="info-box" style="background-color: #e3f2fd; padding: 10px; border-radius: 4px; margin-top: 15px; border-left: 3px solid #2196f3; display: none;">
                         <p style="margin: 0; font-size: 13px; color: #0d47a1;">
                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 5px;">
                                 <circle cx="12" cy="12" r="10"></circle>
@@ -5016,7 +5016,7 @@
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.19/dist/bundle.min.js"></script>
 <script type="module" src="./config.js"></script>
-<!-- <script type="module" src="./main.js"></script> -->
+<script type="module" src="./main.js"></script>
 
 <!-- 人脸注册对话框 -->
 <div id="face-register-dialog" class="modal" style="display: none;">

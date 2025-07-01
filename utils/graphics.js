@@ -40,41 +40,35 @@ export function rgbToHsv(r, g, b) {
 /**
  * 将十六进制颜色值转换为RGB值
  * @param {string} hex - 十六进制颜色值可带#号，也可不带
+ * @param {Object} out - 输出对象，可传入一个对象，避免频繁创建对象
  * @returns {Object} 包含RGB值的对象
  */
-export function hexToRgb(hex) {
-    // 参数校验
+export function hexToRgb(hex, out = { r: 0, g: 0, b: 0 }) {
     if (!hex) {
-        return { r: 0, g: 0, b: 0 };
+        out.r = 0; out.g = 0; out.b = 0;
+        return out;
     }
 
-    // 如果hex不是字符串，则转换为字符串
-    if (typeof hex !== 'string') {
-        hex = hex.toString();
+    // 移除'#'号
+    let cleanHex = hex.startsWith('#') ? hex.slice(1) : hex;
+
+    // 处理3位和6位hex
+    if (cleanHex.length === 3) {
+        cleanHex = cleanHex.split('').map(char => char + char).join('');
     }
 
-    // 如果hex长度不是7，则返回默认值
-    if (hex.length !== 7) {
-        return { r: 0, g: 0, b: 0 };
+    if (cleanHex.length !== 6) {
+        console.error("Invalid HEX color:", hex);
+        out.r = 0; out.g = 0; out.b = 0;
+        return out;
     }
-
-    // 去除十六进制颜色值开头的#号（如果有的话）
-    hex = hex.replace('#', '');
-
-    if (hex.length === 3) {
-        // 如果是缩写形式（如#abc），扩展为完整形式（如#aabbcc）
-        hex = hex.split('').map(char => char + char).join('');
-    }
-
-    // 解析出红色通道的值
-    const r = parseInt(hex.substring(0, 2), 16);
-    // 解析出绿色通道的值
-    const g = parseInt(hex.substring(2, 4), 16);
-    // 解析出蓝色通道的值
-    const b = parseInt(hex.substring(4, 6), 16);
-
-    // 返回对象格式而不是字符串格式
-    return { r, g, b };
+    
+    // 解析R, G, B
+    out.r = parseInt(cleanHex.substring(0, 2), 16);
+    out.g = parseInt(cleanHex.substring(2, 4), 16);
+    out.b = parseInt(cleanHex.substring(4, 6), 16);
+    
+    return out; // 返回被修改的对象
 }
 
 /**

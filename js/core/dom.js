@@ -1,5 +1,4 @@
 // DOM元素缓存对象，使用弱引用避免内存泄漏
-// const elementRefs = new WeakMap(); // 存储DOM元素的弱引用
 const idToRef = new Map(); // 存储ID到弱引用的映射
 let isInitialized = false;
 
@@ -11,7 +10,7 @@ export const elements = new Proxy({}, {
     const ref = idToRef.get(id);
     if (ref) {
       const element = ref.deref(); // 解引用获取DOM元素
-      if (element && document.contains(element)) {
+      if (element) {
         return element;
       }
       // 元素已不存在，清理引用
@@ -42,7 +41,10 @@ function cacheElements() {
     cacheElement('sessionId', 'sessionid');
     elements.sessionId = document.getElementById('sessionid')?.value; // 保留原始值获取逻辑
     cacheElement('mainContainer', '.main-container');
+    
+    // 修复：正确缓存带有data-ui属性的元素
     cacheElement('uiElements', '[data-ui]', true);
+    console.log(elements.uiElements);
     
     // ----- 测试按钮
     cacheElement('testMediaPlayerButton', 'test-media-player-btn');
@@ -82,19 +84,19 @@ function cacheElements() {
     cacheElement('mediaContent', 'mediaContent');
     cacheElement('fileInput', 'fileInput');
     cacheElement('uploadZone', '.upload-zone');
+    cacheElement('toggleMediaFrame', 'toggle-media-frame');
+    cacheElement('closeMediaFrame', 'close-media-frame');
     cacheElement('mediaFrameCloseButton', 'mediaFrameCloseButton');
     cacheElement('mediaRemoveButton', 'mediaRemoveButton');
     cacheElement('animationButtons', '.animation-button', true);
     cacheElement('particleCascade', '.particle-cascade');
+
     
     // 数据流效果元素（基于mediaFrame的子元素查询）
     cacheElement('dataStreamLeft', '.data-stream-left', false, 'mediaFrame');
     cacheElement('dataStreamRight', '.data-stream-right', false, 'mediaFrame');
     cacheElement('dataStreamTop', '.data-stream-top', false, 'mediaFrame');
     cacheElement('dataStreamBottom', '.data-stream-bottom', false, 'mediaFrame');
-    
-    // 动画按钮组
-    cacheElement('animationButtons', '.animation-button', true);
     
     // ----- 语音识别 ifream
     cacheElement('asrIframe', 'asr-iframe');
@@ -394,11 +396,6 @@ function cacheElements() {
     cacheElement('testModalHeader', 'test-modal-drag-handle');
     cacheElement('testModalTabs', '.tabs[data-modal="test"]');
     cacheElement('closeTestModalButton', 'close-test-modal');
-    cacheElement('fileInput', 'fileInput');
-    cacheElement('toggleMediaFrame', 'toggle-media-frame');
-    cacheElement('closeMediaFrame', 'close-media-frame');
-    cacheElement('mediaFrameCloseButton', 'mediaFrameCloseButton');
-    cacheElement('animationButtons', '.animation-button', true);
 }
 
 // 缓存单个元素（支持通过ID或选择器获取，处理NodeList）
@@ -416,20 +413,28 @@ function cacheElement(propName, selectorOrId, isNodeList = false, parentProp = n
             : document.getElementById(selectorOrId) || document.querySelector(selectorOrId);
     }
     
+    // 直接存储元素引用，不区分NodeList或单个元素
     if (element) {
-        // 使用WeakRef存储弱引用
         const ref = new WeakRef(element);
         idToRef.set(propName, ref);
-        
-        // 对于NodeList，递归处理每个元素
-        if (isNodeList && element.length > 0) {
-            for (let i = 0; i < element.length; i++) {
-                const itemProp = `${propName}_${i}`;
-                idToRef.set(itemProp, new WeakRef(element[i]));
-            }
-        }
     }
 }
+
+export function updateElement(propName, newElement) {
+    if (newElement) {
+        // 使用WeakRef存储新元素
+        const ref = new WeakRef(newElement);
+        idToRef.set(propName, ref);
+    } else {
+        // 清除引用
+        idToRef.delete(propName);
+    }
+}
+
+export function updateElements(updates) {
+    Object.entries(updates).forEach(([propName, newElement]) => updateElement(propName, newElement));
+}
+
 
 // 设置元素的 innerHTML 内容（自动处理元素是否存在）
 export function setInnerHTML(propName, htmlContent) {
@@ -466,7 +471,7 @@ function setupDOMObserver() {
                     const toRemove = new Set();
                     idToRef.forEach((ref, prop) => {
                         const element = ref.deref();
-                        if (element && node.contains(element)) {
+                        if (element && element !== node && element.parentNode === node) {
                             toRemove.add(prop);
                         }
                     });

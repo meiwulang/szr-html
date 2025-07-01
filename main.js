@@ -7,6 +7,7 @@ import {
     resumeRecording,
     initRecorder,
     requestMicrophoneAccess,
+    closeMicrophone,
     isRecording,
     isRecordingPaused,
     startRecording,
@@ -29,7 +30,7 @@ import {
     isVADRunning
 } from './utils/vad.js';
 import { createAudioWaveform } from './utils/audio-waveform.js';
-import { elements, domInit } from './js/core/dom.js'
+import { elements, domInit, updateElement, updateElements } from './js/core/dom.js'
 const els = elements;
 import WebSocketManager, { 
     createConnection,
@@ -44,7 +45,7 @@ import { matchWakeWordByPinyin, addWakeWord } from './js/core/wake_words.js';
 import LoadingAnimation from './js/components/loading-animation-component.js';
         
 // 当页面加载完成后初始化加载动画
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', () => { 
     // 创建加载动画实例
     const loadingAnimation = new LoadingAnimation({
         loadingText: '数字人系统初始化中',
@@ -127,7 +128,7 @@ let uploadedKnowledgeFiles = [];
 let isASRButtonTouching = false;
 let asrButtonTouchTimeout = null;
 
-// 全局拖动状态变量
+// 全局拖动状态变量   
 window.isDragging = false;
 window.activeDragInstanceId = null;
 
@@ -363,6 +364,9 @@ document.addEventListener('DOMContentLoaded', function() {
         ...dhOffsetElements,
         ...dhSizeElements
     };
+
+    // 为抠图背景色创建一个可复用的对象，避免在drawFrame中频繁创建
+    let reusableBgColor = { r: 0, g: 0, b: 0 };
 
     //#endregion 变量定义结束
     //#region 音乐板块变量定义
@@ -933,7 +937,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 const answer = await webrtc.exchangeDescriptions(pc, pc.localDescription, '/offer');
                 // 发送过去的SDP
                 console.log("发送过去的SDP:", pc.localDescription);
-                els.sessionId = answer.sessionid;
+                els.sessionId.value = answer.sessionid;
                 
                 // 记录SDP以便调试
                 console.log("SDP Answer:", answer);
@@ -973,9 +977,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         // 清空 canvas2d
-        if (canvas2d.c2d) {
-            canvas2d.c2d.clearRect(0, 0, canvas2d.c2d.canvas.width, canvas2d.c2d.canvas.height);
-        }
+        canvas2d.clearCanvas2D();
 
         // 停止并隐藏 videoElement
         if (videoElement) {
@@ -1006,152 +1008,142 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function drawFrame() {
-        if (videoElement.paused || videoElement.ended) {
+        // 1. 检查视频状态，如果暂停或结束则停止循环
+        if (!videoElement || videoElement.paused || videoElement.ended) {
+            // 如果有动画帧ID，取消它，确保完全停止
+            if (animationFrameId) {
+                cancelAnimationFrame(animationFrameId);
+                animationFrameId = null;
+            }
             return;
         }
-
-        // 性能监控 - 开始计时
+    
+        // --- 性能监控部分 (保持不变) ---
         const startTime = performance.now();
         
-        // 帧率限制逻辑 - 远程连接时降低帧率
         if (window.limitFPS) {
             const now = performance.now();
             const elapsed = now - (window.lastFrameTime || 0);
             const frameInterval = 1000 / (window.targetFPS || 30);
             
             if (elapsed < frameInterval) {
-                // 还没到下一帧的时间，延迟执行
-                animationFrameId = setTimeout(() => {
-                    requestAnimationFrame(drawFrame);
-                }, frameInterval - elapsed);
+                animationFrameId = setTimeout(() => requestAnimationFrame(drawFrame), frameInterval - elapsed);
                 return;
             }
             
             window.lastFrameTime = now;
         }
         
-        // 计算FPS - 降低更新频率
         frameCount++;
         const now = performance.now();
         
-        // 每500ms更新一次FPS显示
         if (now - lastFpsUpdateTime >= fpsUpdateInterval) {
             currentFps = Math.round((frameCount * 1000) / (now - lastFpsUpdateTime));
             frameCount = 0;
             lastFpsUpdateTime = now;
             
-            // 更新性能监控显示
             const performanceStats = document.getElementById('performance-stats');
             if (performanceStats) {
                 performanceStats.textContent = `FPS: ${currentFps} | 帧处理时间: ${frameProcessingTime.toFixed(1)}ms`;
             }
             
-            // 自动检测性能问题并调整
-            if (frameProcessingTime > 30 && !window.limitFPS) { // 如果帧处理时间超过30ms
+            if (frameProcessingTime > 30 && !window.limitFPS) {
                 console.log("检测到性能问题，启用性能优化模式");
                 window.limitFPS = true;
                 window.targetFPS = 20;
             }
         }
-
-        // 获取canvas元素
+    
         const canvas = els.canvas;
         
-        // 计算渲染尺寸 - 仅在必要时更新
-        // 使用静态变量跟踪上次更新时间，减少计算频率
-        const UPDATE_SIZE_INTERVAL = 500; // 每500ms最多更新一次尺寸
+        // --- 尺寸计算部分 (保持不变) ---
+        const UPDATE_SIZE_INTERVAL = 500;
         if (!drawFrame.lastSizeUpdateTime || now - drawFrame.lastSizeUpdateTime > UPDATE_SIZE_INTERVAL) {
-            // 根据锁定比例调整尺寸
             if (isRatioLocked && customAspectRatio) {
                 dhSize.height = Math.round(dhSize.width / customAspectRatio);
             }
             
-            // 计算显示尺寸
             const displayWidth = dhSize.width && dhSize.width > 0 ? dhSize.width : videoElement.videoWidth;
             const displayHeight = dhSize.height && dhSize.height > 0 ? dhSize.height : videoElement.videoHeight;
             
-            // 计算渲染尺寸（限制最大分辨率）
             let renderWidth = displayWidth;
             let renderHeight = displayHeight;
             
-            // 如果任一维度超过最大分辨率，则进行等比例缩放
             if (renderWidth > maxCanvasResolution || renderHeight > maxCanvasResolution) {
                 const scaleFactor = maxCanvasResolution / Math.max(renderWidth, renderHeight);
                 renderWidth = Math.floor(renderWidth * scaleFactor);
                 renderHeight = Math.floor(renderHeight * scaleFactor);
             }
             
-            // 检查尺寸是否需要更新
             const sizeChanged = (canvas.width !== renderWidth || 
                                 canvas.height !== renderHeight || 
                                 parseInt(canvas.style.width) !== displayWidth || 
                                 parseInt(canvas.style.height) !== displayHeight);
             
-            // 只在尺寸变化时更新DOM
             if (sizeChanged) {
-                // 直接设置渲染尺寸
                 canvas.width = renderWidth;
                 canvas.height = renderHeight;
-                
-                // 更新显示尺寸
                 canvas.style.width = displayWidth + 'px';
                 canvas.style.height = displayHeight + 'px';
-                
-                // 使用centerCanvasInContainer函数居中显示
                 centerCanvasInContainer();
-                
-                // 记录最后一次尺寸更新时间
                 drawFrame.lastSizeUpdateTime = now;
             }
         }
         
-        // 首帧时检测背景颜色，之后不再每帧都计算
+        // --- 绿幕颜色处理部分 (核心改造点) ---
+    
+        // 2. 首帧检测背景颜色
         if (isFirstFrame) {
-            // 创建临时Canvas来分析视频帧
+            // 创建一个临时的canvas来分析首帧，这部分开销只在启动时有一次，可以接受。
             const tempCanvas = document.createElement('canvas');
             tempCanvas.width = canvas.width;
             tempCanvas.height = canvas.height;
             const tempCtx = tempCanvas.getContext('2d');
-            
-            // 在临时Canvas上绘制第一帧
             tempCtx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
             
-            // 使用优化的背景颜色检测方法
-            bgColorRGB = detectDominantColor(tempCtx, canvas.width, canvas.height);
-            // 更新 inputBgColorHex
-            inputBgColorHex = rgbToHex(bgColorRGB.r, bgColorRGB.g, bgColorRGB.b);
-            // 更新 bgColorPicker 和 bgColorValue 的值
+            // detectDominantColor 应该返回一个新对象
+            const detectedColor = detectDominantColor(tempCtx, canvas.width, canvas.height);
+            
+            // 将检测到的颜色值赋给我们的可复用对象
+            reusableBgColor.r = detectedColor.r;
+            reusableBgColor.g = detectedColor.g;
+            reusableBgColor.b = detectedColor.b;
+    
+            // 更新UI
+            inputBgColorHex = rgbToHex(reusableBgColor.r, reusableBgColor.g, reusableBgColor.b);
             els.bgColorPicker.value = inputBgColorHex;
             els.bgColorValue.value = inputBgColorHex;
+            
             showToast(`自动抠图成功，背景颜色为：${inputBgColorHex}`, "success");
             isFirstFrame = false;
         }
         
-        // 使用当前背景颜色，无需每帧都从hex转换
-        if (!drawFrame.cachedBgColorRGB || inputBgColorHex !== drawFrame.lastBgColorHex) {
-            bgColorRGB = hexToRgb(inputBgColorHex);
-            drawFrame.cachedBgColorRGB = bgColorRGB;
+        // 3. ✨ 核心优化：只在颜色变化时更新可复用对象，避免每帧创建新对象
+        //    我们将bgColorRGB这个临时变量彻底移除，全程使用 reusableBgColor
+        if (inputBgColorHex !== drawFrame.lastBgColorHex) {
+            // 调用修改后的hexToRgb，它会修改reusableBgColor的内部值，而不是创建新对象
+            hexToRgb(inputBgColorHex, reusableBgColor); 
             drawFrame.lastBgColorHex = inputBgColorHex;
-        } else {
-            bgColorRGB = drawFrame.cachedBgColorRGB;
         }
-
-        // 使用WebGL或Canvas2D进行绿幕处理
+    
+        // --- 渲染部分 ---
+    
+        // 4. 将可复用的颜色对象传递给渲染函数
         if (currentCanvasContext === 'webgl') {
-            webgl.drawFrameWebGL(videoElement, canvas.width, canvas.height, bgColorRGB, tolerance, antiAliasingStrength, spill);
+            webgl.drawFrameWebGL(videoElement, canvas.width, canvas.height, reusableBgColor, tolerance, antiAliasingStrength, spill);
         } else if (currentCanvasContext === 'canvas2d') {
-            canvas2d.drawFrameCanvas2D(videoElement, canvas.width, canvas.height, bgColorRGB, tolerance, antiAliasingStrength, spill);
+            canvas2d.drawFrameCanvas2D(videoElement, canvas.width, canvas.height, reusableBgColor, tolerance, antiAliasingStrength, spill);
         }
-
-        // 计算帧处理时间
+    
+        // --- 循环与计时部分 ---
         frameProcessingTime = performance.now() - startTime;
-
-        // 继续绘制下一帧
+    
+        // 5. 继续下一帧
         animationFrameId = requestAnimationFrame(drawFrame);
     }
 
     async function connectDigitalHuman() {
-        if (!els.sessionId) {
+        if (!els.sessionId.value) {
             console.error('缺少sessionId,无法创建数字人连接');
             return;
         }
@@ -1226,7 +1218,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 });
             }
     
-            const url = `${window.wsProtocol}://${window.host}/ws_ai?sessionid=${els.sessionId}`;
+            const url = `${window.wsProtocol}://${window.host}/ws_ai?sessionid=${parseInt(els.sessionId.value)}`;
             await dhConnection.connect(url);
         } catch (error) {
             console.error('创建数字人连接失败:', error);
@@ -1284,9 +1276,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 
                                 // 发送消息到服务器
                                 console.log('向服务端发送消息:', ocMessageData.message);
-                                messageInterrupt = true;
-                                messageType = newType;
-                                const res = await handleMessageSend(ocMessageData.message);
+                                const res = await handleMessageSend(ocMessageData.message, newType, true);
                             } else if (ocMessageData.new_type === 'video') {
                                 if (window.protocol === 'https') {
                                     ocMessageData.message = ocMessageData.message.replace('http://110.42.226.136:8000/', `https://${window.host}/`);
@@ -1385,15 +1375,15 @@ document.addEventListener('DOMContentLoaded', function() {
                         asrConnection.send(JSON.stringify(request));
                         
                         // 连接启动ASR录音
-                        try {
-                            // 如果是移动端，则不自动开启录音
-                            if (window.innerWidth > 768) {
-                                startASRRecording();
-                            }
-                        } catch (error) {
-                            console.error('启动ASR录音失败:', error);
-                            showToast('启动ASR录音失败: ' + error.message, 'error');
-                        }
+                        // try {
+                        //     // 如果是移动端，则不自动开启录音
+                        //     if (window.innerWidth > 768) {
+                        //         startASRRecording();
+                        //     }
+                        // } catch (error) {
+                        //     console.error('启动ASR录音失败:', error);
+                        //     showToast('启动ASR录音失败: ' + error.message, 'error');
+                        // }
                     },
                     onDisconnected: (data) => {
                         console.log('ASR连接断开:', data);
@@ -1678,7 +1668,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // 处理消息发送逻辑
-    async function handleMessageSend(message) {
+    async function handleMessageSend(message, msgType = messageType, msgInterrupt = messageInterrupt) {
         console.log('正在处理消息发送...');
         
         // 从UI模块获取输入值
@@ -1689,9 +1679,9 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         
         if (message) {
-            const interrupt = messageInterrupt;
-            const type = messageType;
-            const sessionId = els.sessionId;
+            const interrupt = msgInterrupt;
+            const type = msgType;
+            const sessionId = parseInt(els.sessionId.value);
             
             // 添加消息到聊天窗口
             
@@ -1724,7 +1714,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     async function setConfig() {
-        const res = await setConfigToServer(els.sessionId, personaText);
+        const res = await setConfigToServer(parseInt(els.sessionId.value), personaText);
         console.log('提交人设配置后端响应:', res);
         if (res.code === 0) {
             showToast('提交成功!');
@@ -1771,7 +1761,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     async function getDHPersonaText() {
-        const res = await getConfigFromServer(els.sessionId);
+        const res = await getConfigFromServer(parseInt(els.sessionId.value));
         if (res.code === 0) {
             personaText = res.data;
             els.configSelect.value = personaText;
@@ -1797,7 +1787,7 @@ document.addEventListener('DOMContentLoaded', function() {
     async function submitNbPathSubmitToServer(path) {
         // const path = els.nbLivePath.value;
         const data = await request.httpPost('/nblivepath', {
-            sessionid: els.sessionId,
+            sessionid: parseInt(els.sessionId.value),
             path: path
         });
 
@@ -3139,7 +3129,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // 隐藏UI元素的函数
     function hideUIElements() {
         if (useBehindUi) {
-            els.uiElements.forEach(element => {
+            document.querySelectorAll('[data-ui="ui"]').forEach(element => {
                 if (element) {
                     element.classList.add('ui-hidden');
                 }
@@ -3351,7 +3341,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 els.chatModal.style.width = '400px';
                 els.chatModal.style.height = '300px';
                 // 保持显示对话框
-                els.chatModal.style.display = 'flex';
+                if (!els.chatModal.classList.contains('show')) {
+                    els.chatModal.classList.add('show');
+                }
                 els.chatModalheader.style.cssText = '';
                 els.chatContainer.style.color = '';
                 els.chatInputArea.style.backgroundColor = `rgba(255, 255, 255, ${opacity})`;
@@ -4327,7 +4319,7 @@ document.addEventListener('DOMContentLoaded', function() {
             <div class="upload-hint">支持图片、视频和音频文件</div>
         `;
 
-        els.uploadZone = uploadZone;
+        updateElement('uploadZone', uploadZone);
         
         // 重新添加上传区域的点击事件
         addEventUploadZone();
@@ -4365,7 +4357,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     throw new Error(`麦克风访问失败: ${micError.message || micError.name}`);
                 }
             }
-            
+
+
             // 初始化录音器
             const result = initRecorder({
                 type: "pcm",
@@ -4404,6 +4397,9 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             
             console.log("ASR录音器初始化成功");
+            
+            // 暂时关闭麦克风
+            // closeMicrophone();
             return true;
         } catch (error) {
             console.error("初始化ASR录音器失败:", error);
@@ -4900,7 +4896,7 @@ document.addEventListener('DOMContentLoaded', function() {
             dbName: els.dbName.value.trim(),
             username: els.dbUsername.value.trim(),
             password: els.dbPassword.value.trim(),
-            sessionid: els.sessionId, // 生成唯一ID
+            sessionid: parseInt(els.sessionId.value), // 生成唯一ID
         };
     }
 
@@ -5976,12 +5972,20 @@ document.addEventListener('DOMContentLoaded', function() {
         // const sendButton = echoForm ? echoForm.querySelector('button[type="button"]') : null;
         // 为聊天框输入人添加输入监听，将输入文本存入变量
         els.closeChatModalButton.addEventListener('click', function() {
-            els.chatModal.classList.remove('show');
+            // 如果聊天框是显示的，则关闭
+            if (els.chatModal.classList.contains('show')) {
+                console.log("关闭聊天框");
+                els.chatModal.classList.remove('show');
+            }
         });
 
         // 手机端关闭按钮
         els.closeChatModalButton.addEventListener('touchend', function() {
-            els.chatModal.classList.remove('show');
+            // 如果聊天框是显示的，则关闭
+            if (els.chatModal.classList.contains('show')) {
+                console.log("关闭聊天框");
+                els.chatModal.classList.remove('show');
+            }
         });
 
         // 同时为表单和发送按钮添加事件处理
@@ -6299,17 +6303,23 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         
         // --- 动画按钮 ---
-        if (els.animationButtons && !els.animationButtons._listenersAttached) {
-            els.animationButtons.forEach(btn => {
+        if (els.animationButtons && typeof els.animationButtons.forEach === 'function' && !els.animationButtons._listenersAttached) {
+            // 保存一个按钮列表的强引用，防止垃圾回收
+            const buttons = Array.from(els.animationButtons);
+            
+            buttons.forEach(btn => {
                 btn.addEventListener('click', function() {
                     const animation = this.dataset.animation;
                     applyAnimation(animation);
-                    els.animationButtons.forEach(b => b.classList.remove('active'));
+                    
+                    // 使用保存的buttons引用，而不是重新访问elements.animationButtons
+                    buttons.forEach(b => b.classList.remove('active'));
                     this.classList.add('active');
                 });
             });
-            if (els.animationButtons.length > 0) { // 确保至少有一个按钮才标记
-                 Object.defineProperty(els.animationButtons, '_listenersAttached', { value: true, writable: false, configurable: true });
+            
+            if (buttons.length > 0) {
+                Object.defineProperty(els.animationButtons, '_listenersAttached', { value: true, writable: false, configurable: true });
             }
         }
 
@@ -6380,7 +6390,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // 添加ASR开始识别按钮
         els.asrBtnStart.addEventListener('click', async function() {
-            startASRRecording();
+            await startASRRecording();
         });
 
         // 添加ASR关闭识别按钮
@@ -6775,7 +6785,6 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // 尝试获取按钮和iframe引用
         const voiceButton = document.getElementById('voice-recognition-button');
-        const asrIframe = document.getElementById('asr-iframe');
         
         if (!voiceButton) {
             console.error('找不到语音按钮元素');
@@ -6807,18 +6816,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
             // 暂时移除按钮的 data-ui 属性
             this.removeAttribute('data-ui');
-            els.uiElements = document.querySelectorAll('[data-ui]');
+            updateElement('uiElements', document.querySelectorAll('[data-ui]'));
+            // console.log("当前uiElements:", els.uiElements);
             
-            try {
-                if (asrIframe && asrIframe.contentWindow) {
-                    asrIframe.contentWindow.startly();
-                } else if (typeof connectASRServer === 'function' && typeof startASRRecording === 'function') {
-                    if (!asrConnection) connectASRServer();
-                    startASRRecording();
-                }
-            } catch (err) {
-                console.error('启动录音出错:', err);
-            }
+            if (!asrConnection) connectASRServer();
+            startASRRecording();
         };
         
         newButton.onmouseup = function(e) {
@@ -6832,17 +6834,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
             // 恢复按钮的 data-ui 属性
             this.setAttribute('data-ui', 'ui');
-            els.uiElements = document.querySelectorAll('[data-ui]');
+            updateElement('uiElements', document.querySelectorAll('[data-ui]'));
+            // console.log("当前uiElements:", els.uiElements);
             
-            try {
-                if (asrIframe && asrIframe.contentWindow) {
-                    asrIframe.contentWindow.stop();
-                } else if (typeof stopASRRecording === 'function') {
-                    stopASRRecording();
-                }
-            } catch (err) {
-                console.error('停止录音出错:', err);
-            }
+            stopASRRecording();
         };
         
         newButton.onmouseleave = newButton.onmouseup;
@@ -6861,18 +6856,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
             // 暂时移除按钮的 data-ui 属性
             this.removeAttribute('data-ui');
-            els.uiElements = document.querySelectorAll('[data-ui]');
+            updateElement('uiElements', document.querySelectorAll('[data-ui]'));
+            // console.log("当前uiElements:", els.uiElements);
             
-            try {
-                if (asrIframe && asrIframe.contentWindow) {
-                    asrIframe.contentWindow.startly();
-                } else if (typeof connectASRServer === 'function' && typeof startASRRecording === 'function') {
-                    if (!asrConnection) connectASRServer();
-                    startASRRecording();
-                }
-            } catch (err) {
-                console.error('启动录音出错:', err);
-            }
+            if (!asrConnection) connectASRServer();
+            startASRRecording();
+                
             return false;
         };
         
@@ -6890,25 +6879,20 @@ document.addEventListener('DOMContentLoaded', function() {
 
             // 恢复按钮的 data-ui 属性
             this.setAttribute('data-ui', 'ui');
-            els.uiElements = document.querySelectorAll('[data-ui]');
+            updateElement('uiElements', document.querySelectorAll('[data-ui]'));
+            // console.log("当前uiElements:", els.uiElements);
             
-            try {
-                if (asrIframe && asrIframe.contentWindow) {
-                    asrIframe.contentWindow.stop();
-                } else if (typeof stopASRRecording === 'function') {
-                    stopASRRecording();
-                }
-            } catch (err) {
-                console.error('停止录音出错:', err);
-            }
+            stopASRRecording();
+
             return false;
         };
         
         newButton.ontouchcancel = newButton.ontouchend;
 
         // 由于该按钮时 data-ui 类型，所以需要重新获取所有data-ui类型的dom
-        els.uiElements = document.querySelectorAll('[data-ui]');
-        
+        updateElement('uiElements', document.querySelectorAll('[data-ui]'));
+        console.log("当前uiElements:", els.uiElements);
+    
         console.log('语音按钮修复完成');
     }
 

@@ -7,6 +7,7 @@ let recorder = null;
 // 录音状态控制
 export let isRecordingPaused = false;
 export let isRecording = false;
+let recorderOpened = false;
 
 // 音频数据缓冲区
 let sampleBuf = new Int16Array(0);
@@ -74,26 +75,27 @@ export function startPreRecording() {
     console.error("录音器未初始化");
     return false;
   }
-  
-  // 如果已经在录音，不启动预录音
-  if (isRecording) {
-    return false;
-  }
-  
+  if (isRecording) return false;
+
   try {
-    recorder.open(() => {
-      // 清空预录音缓冲区
+    if (!recorderOpened) {
+      recorder.open(() => {
+        recorderOpened = true;
+        preRecordBuffer = new Int16Array(0);
+        recorder.start();
+        isPreRecording = true;
+        console.log("预录音已启动");
+      }, (err) => {
+        console.error("启动预录音失败:", err);
+        isPreRecording = false;
+      });
+    } else {
+      // 已经open，直接start
       preRecordBuffer = new Int16Array(0);
-      
-      // 启动录音但不设置isRecording标志
       recorder.start();
       isPreRecording = true;
-      console.log("预录音已启动");
-    }, (err) => {
-      console.error("启动预录音失败:", err);
-      isPreRecording = false;
-    });
-    
+      console.log("预录音已启动（已open）");
+    }
     return true;
   } catch (e) {
     console.error("启动预录音失败:", e);
@@ -169,41 +171,36 @@ export function startRecording(withPreBuffer = false) {
     console.error("录音器未初始化");
     return false;
   }
-  
   return new Promise((resolve, reject) => {
-    recorder.open(() => {
-      // 重置缓冲区
+    const doStart = () => {
       resetAudioBuffer();
-      
-      // 如果需要使用预录音缓冲区
       if (withPreBuffer && preRecordBuffer.length > 0) {
-        // 将预录音缓冲区的数据添加到正常缓冲区
         const newSampleBuf = new Int16Array(preRecordBuffer.length);
         newSampleBuf.set(preRecordBuffer);
         sampleBuf = newSampleBuf;
         console.log("使用预录音缓冲区，长度:", preRecordBuffer.length);
       }
-      
       recorder.start();
       isRecording = true;
-      isPreRecording = false; // 关闭预录音模式
+      isPreRecording = false;
       isRecordingPaused = false;
       console.log("开始录音");
-      
-      if (onRecordStart && typeof onRecordStart === 'function') {
-        onRecordStart();
-      }
-      
+      if (onRecordStart && typeof onRecordStart === 'function') onRecordStart();
       resolve(true);
-    }, (err) => {
-      console.error("打开录音失败:", err);
-      
-      if (onRecordError && typeof onRecordError === 'function') {
-        onRecordError(err);
-      }
-      
-      reject(err);
-    });
+    };
+
+    if (!recorderOpened) {
+      recorder.open(() => {
+        recorderOpened = true;
+        doStart();
+      }, (err) => {
+        console.error("打开录音失败:", err);
+        if (onRecordError && typeof onRecordError === 'function') onRecordError(err);
+        reject(err);
+      });
+    } else {
+      doStart();
+    }
   });
 }
 
@@ -431,13 +428,10 @@ export function requestMicrophoneAccess() {
 
 // 关闭麦克风资源
 export function closeMicrophone() {
-  if (!recorder) {
-    return false;
-  }
-  
+  if (!recorder) return false;
   try {
-    // 关闭录音器，释放麦克风资源
     recorder.close();
+    recorderOpened = false;
     console.log("麦克风资源已释放");
     return true;
   } catch (e) {
