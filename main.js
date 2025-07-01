@@ -1470,6 +1470,8 @@ document.addEventListener('DOMContentLoaded', function() {
                                                 if (faceDetectionEnabled) {
                                                     openFaceDetection();
                                                 } else {
+                                                    // 直接唤醒
+                                                    isWakeUp = true;
                                                     // 直接发包含唤醒词的原句
                                                     wakeupDetectionHandler(result.text);
                                                 }
