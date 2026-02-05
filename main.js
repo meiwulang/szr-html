@@ -1555,7 +1555,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             // 连接到ASR服务器
             // const Uri = document.getElementById('wssip').value;
-            const Uri = "wss://www.funasr.com:10096/";
+            const Uri = "ws://localhost:10096/";
             await asrConnection.connect(Uri);
         } catch (error) {
             console.error('ASR连接失败:', error);

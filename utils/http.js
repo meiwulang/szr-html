@@ -7,7 +7,7 @@ const interceptors = {
 };
 
 // 全局 baseURL 变量
-let baseURL = `http://192.168.3.100:8020`;
+let baseURL = `http://localhost:9999`;
 // 服务器替换为：
 // let baseURL = `/api`;
 

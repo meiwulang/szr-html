@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# OSS 配置文件（包含敏感信息）
+.oss_config
+
+# Node
+node_modules/
+dist/
+
+# IDE
+.vscode/
+.idea/
+.cursor/
+.qodo/
+
+# macOS
+.DS_Store
+
+# 媒体文件（本地测试）
+media/

@@ -1,0 +1,1 @@
+Recorder.ConnectEnableWorklet=!0,Recorder.ConnectEnableWebM=!1,Recorder.BufferSize=8192,Recorder.CLog=function(e,r){1==r?console.error("[Recorder]",e):2==r&&console.warn("[Recorder]",e)},Recorder.TrafficImgUrl="";
